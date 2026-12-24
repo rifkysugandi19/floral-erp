@@ -167,7 +167,12 @@
     if (!antre.length) return;
     S.sibuk = true; gambar();
     antre.reduce(function (p, f) { return p.then(function () { return simpanSatu(f); }); }, Promise.resolve())
-      .then(function () { S.sibuk = false; return muatRiwayat(); })
+      .then(function () {
+        S.sibuk = false;
+        /* dashboard sales membaca tabel yang sama; beri tahu supaya angkanya ikut */
+        try { window.dispatchEvent(new CustomEvent("floral:sales-diunggah")); } catch (e) {}
+        return muatRiwayat();
+      })
       .then(gambar);
   }
 
