@@ -4,6 +4,7 @@
 <script src="sales-impor/core.js"></script>
 <script src="sales-impor/baca-file.js"></script>
 <script src="mod-unggah-sales.js"></script>
+<script src="sales-feed/gabung.js"></script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -490,6 +491,8 @@ header.masthead h1{font-size:clamp(27px,2.7vw,38px);line-height:1.1;margin:3px 0
 .tema-basi span{color:var(--ink-2);font-size:13.5px}
 .tema-basi.gawat{background:var(--crit-soft);border-color:color-mix(in srgb, var(--crit) 35%, transparent)}
 .tema-basi.gawat b{color:var(--crit)}
+.tema-basi.info{background:var(--surface-2);border-color:var(--line)}
+.tema-basi.info b{color:var(--ink)}
 .tema-stamp.basi{border-color:color-mix(in srgb, var(--warn) 45%, transparent);color:var(--warn)}
 .tema-stamp.basi.gawat{border-color:color-mix(in srgb, var(--crit) 45%, transparent);color:var(--crit)}
 .tema-sumber{margin-top:18px;padding:16px 20px;background:var(--surface);
@@ -2547,6 +2550,48 @@ async function ambilData() {
   STAMP = akhir || Date.now();
 }
 
+/* Dashboard sales: untuk platform yang punya bulan pindah (salesCutover di
+   config.js), angka sejak bulan itu dibaca dari data halaman Unggah
+   Marketplace lewat fungsi SQL sales_dashboard, lalu digabung dengan feed
+   lama (sales-feed/gabung.js). Tanpa salesCutover, dashboard persis seperti
+   dulu. ?pratinjau_unggahan=2026-12 di alamat = coba di browser ini saja. */
+function cutoverSales() {
+  let q = null;
+  try { q = new URLSearchParams(location.search).get("pratinjau_unggahan"); } catch (e) {}
+  if (q === "off") return {};
+  if (q && /^\d{4}-\d{2}$/.test(q)) return { shopee: q, tiktok: q, _pratinjau: true };
+  return CFG.salesCutover || {};
+}
+async function sisipkanUnggahan() {
+  const G = window.SalesFeedGabung;
+  window.__SALES_SUMBER = null;
+  if (!G || !DATA["sales.feed"]) return;
+  const mentah = cutoverSales(), cut = G.normCutover(mentah);
+  const awal = Object.keys(cut).map(p => cut[p]).sort()[0];
+  if (!awal) return;
+  const lama = { feed: DATA["sales.feed"], antrian: DATA["sales.antrian"] || [], retur: DATA["sales.retur"] || [] };
+  const { data, error } = await sb.rpc("sales_dashboard", { p_dari: awal, p_produk_dari: G.produkDari(cut, lama.feed) });
+  if (error || !data) {
+    window.__SALES_SUMBER = { status: "gagal", pratinjau: !!mentah._pratinjau, cutover: cut,
+      pesan: /sales_dashboard|Could not find the function|does not exist/i.test((error && error.message) || "")
+        ? "fungsi sales_dashboard belum dipasang di database" : ((error && error.message) || "jawaban kosong") };
+    return;
+  }
+  data.hariIni = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
+  if (CFG.salesBatasKirimHari != null) data.batasKirimHari = CFG.salesBatasKirimHari;
+  const g = G.gabung(lama, data, cut);
+  DATA["sales.feed"] = g.feed;
+  if (DATA["sales.antrian"]) DATA["sales.antrian"] = g.antrian;
+  if (DATA["sales.retur"]) DATA["sales.retur"] = g.retur;
+  window.__SALES_SUMBER = Object.assign({ status: "ok", pratinjau: !!mentah._pratinjau, cutover: cut }, g.info);
+}
+async function muatSemua() {
+  await ambilData();
+  try { await sisipkanUnggahan(); } catch (e) {
+    window.__SALES_SUMBER = { status: "gagal", pesan: e.message || String(e) };
+  }
+}
+
 function nilai(key, tanpaHeader) {
   const baris = DATA[key];
   if (!baris) return null;
@@ -2615,7 +2660,7 @@ async function mulai(sesi) {
     const { data: prof } = await sb.from("profiles")
       .select("nama,email,role,moduls").eq("id", sesi.user.id).maybeSingle();
     const profil = prof || { nama: sesi.user.email, role: "pending", moduls: [] };
-    await ambilData();
+    await muatSemua();
 
     if (!Object.keys(DATA).length) {
       gerr.innerHTML = "Akunmu sudah terdaftar sebagai <b>" + (profil.role || "pending") +
@@ -2641,10 +2686,20 @@ async function mulai(sesi) {
       .on("postgres_changes", { event: "*", schema: "public", table: "module_data" }, () => {
         clearTimeout(window.__FL.tunda);
         window.__FL.tunda = setTimeout(async () => {
-          try { await ambilData(); window.__FL.pelanggan.forEach(f => f()); } catch (e) {}
+          try { await muatSemua(); window.__FL.pelanggan.forEach(f => f()); } catch (e) {}
         }, 1500);
       })
       .subscribe();
+    /* unggahan baru dari halaman Unggah Marketplace -> angka dashboard ikut */
+    if (!window.__FL.dengarUnggah) {
+      window.__FL.dengarUnggah = true;
+      window.addEventListener("floral:sales-diunggah", () => {
+        clearTimeout(window.__FL.tunda);
+        window.__FL.tunda = setTimeout(async () => {
+          try { await muatSemua(); window.__FL.pelanggan.forEach(f => f()); } catch (e) {}
+        }, 500);
+      });
+    }
   } catch (e) {
     gerr.textContent = "Gagal memuat: " + (e.message || e);
     document.querySelector("#gate .spin")?.remove();
@@ -2867,6 +2922,60 @@ async function unduhCSV(id){
 }
 
 /* ---------- halaman ---------- */
+/* ---------- sumber angka: feed lama vs unggahan marketplace ---------- */
+function sumberSales(){ return window.__SALES_SUMBER || null; }
+function daftarPlat(o){ return Object.keys(o||{}).map(namaPlat).join(" & "); }
+function spandukSumber(){
+  var S=sumberSales(); if(!S) return "";
+  if(S.status==="gagal") return '<div class="tema-basi gawat" role="status"><b>Data unggahan belum terbaca</b>'
+    +'<span>Dashboard masih memakai feed lama ('+esc(S.pesan||"")+'). Rinciannya di halaman Kualitas Data.</span></div>';
+  var aktif=S.aktif||{}, h="";
+  if(Object.keys(aktif).length){
+    var bl={}; Object.keys(aktif).forEach(function(p){ bl[aktif[p].slice(0,7)]=1; });
+    h+='<div class="tema-basi info" role="status"><b>'+(S.pratinjau?"Pratinjau · ":"")+esc(daftarPlat(aktif))+' sejak '
+      +Object.keys(bl).sort().map(labelYm).join(" / ")+' dari unggahan marketplace</b>'
+      +'<span>Bulan sebelumnya dan WhatsApp tetap dari Database Order. Pesanan batal dan belum bayar tidak ikut dihitung.</span></div>';
+  }
+  if((S.menunggu||[]).length) h+='<div class="tema-basi" role="status"><b>Belum ada unggahan '+esc(S.menunggu.map(namaPlat).join(" & "))+'</b>'
+    +'<span>Untuk platform ini dashboard masih memakai Database Order sampai file export pertamanya diunggah.</span></div>';
+  return h;
+}
+function catatanAntrianUnggahan(){
+  var S=sumberSales(); if(!S||S.status!=="ok"||!Object.keys(S.aktif||{}).length) return "";
+  return '<div class="panel"><div class="note">Untuk <b>'+esc(daftarPlat(S.aktif))+'</b>, antrian adalah pesanan berstatus <i>Perlu Dikirim</i> di file export terakhir yang diunggah. '
+    +'Export tidak memuat batas kirim TikTok, jadi kolom Deadline = tanggal bayar + '+fmt(S.batasKirimHari)+' hari dan Telat dihitung dari situ.'
+    +(S.antrianBasi? ' <b>'+fmt(S.antrianBasi)+' pesanan</b> statusnya belum diperbarui lebih dari 2 hari; unggah export rentang yang mencakup tanggal ordernya supaya statusnya ikut diperbarui.' : '')
+    +'</div></div>';
+}
+function catatanReturUnggahan(){
+  var S=sumberSales(); if(!S||S.status!=="ok"||!Object.keys(S.aktif||{}).length) return "";
+  return '<div class="tema-basi info" role="status"><b>Retur '+esc(daftarPlat(S.aktif))+' dari status marketplace</b>'
+    +'<span>Sejak bulan pindah, retur dibaca dari status Retur dan kolom refund di file export, bukan dari database retur per resi. Kolom jenis tertulis "(dari status marketplace)".</span></div>';
+}
+function panelSumber(){
+  var S=sumberSales();
+  if(!S) return '<div class="panel"><h3>Sumber angka penjualan</h3><div class="note">Semua angka masih dari Database Order (copy-paste) lewat feed Google Sheets. Data dari halaman Unggah Marketplace belum dipakai dashboard.</div></div>';
+  if(S.status==="gagal") return '<div class="panel"><h3>Sumber angka penjualan</h3><div class="note">Data unggahan belum bisa dibaca: '+esc(S.pesan||"")+'. Dashboard tetap memakai feed lama.</div></div>';
+  var h='<div class="panel"><h3>Sumber angka penjualan'+(S.pratinjau?' <span class="pill p-warn">pratinjau</span>':'')+'</h3>'
+    +'<p class="sub">Shopee dan TikTok sejak bulan pindah dibaca dari halaman Unggah Marketplace; sisanya dari Database Order. Rangkuman dihitung '+esc(S.dibuat||"—")+' WIB.</p>';
+  var cak=S.cakupan||[], hk=S.hariKosong||{};
+  h+=tabel([{t:"Platform"},{t:"Mulai dipakai"},{t:"Pesanan terunggah",n:1},{t:"Tanggal order"},{t:"Unggah terakhir"},{t:"Hari tanpa data",n:1}],
+    ["shopee","tiktok"].map(function(p){
+      var c=cak.filter(function(x){ return x[0]===p; })[0], k=hk[p];
+      var mulai=(S.aktif||{})[p]? labelYm(S.aktif[p].slice(0,7)) : ((S.cutover||{})[p]? "menunggu unggahan" : "belum");
+      return [esc(namaPlat(p)), mulai, c? fmt(c[1]) : "0", c? tglPanjang(c[2])+" – "+tglPanjang(c[3]) : "—", c&&c[4]? esc(c[4]) : "—",
+        k? (k.kosong.length? '<span title="'+esc(k.kosong.join(", "))+'">'+fmt(k.kosong.length)+'</span>' : "0") : "—"];
+    }));
+  var b=S.banding||[];
+  if(b.length){
+    h+='<h3 style="margin-top:18px">Lama vs unggahan</h3><p class="sub">Hanya tanggal yang ada di keduanya. Lama = yang ditempel ke Database Order (pesanan yang kemudian batal ikut terhitung); unggahan = pesanan yang bukan batal dan bukan belum bayar menurut export terakhir. Selama copy-paste masih jalan, ini bahan cek silang sebelum pindah.</p>'
+      +tabel([{t:"Platform"},{t:"Tanggal"},{t:"Pesanan lama",n:1},{t:"Pesanan unggahan",n:1},{t:"Batal di unggahan",n:1},{t:"Nilai lama",n:1},{t:"Nilai unggahan",n:1},{t:"Selisih nilai",n:1}],
+        b.map(function(x){ var l=x.lama.gmv_rb||0, u=x.baru.gmv_rb||0;
+          return [esc(namaPlat(x.platform)), tglPanjang(x.dari)+" – "+tglPanjang(x.sampai), fmt(x.lama.orders||0), fmt(x.baru.orders||0), fmt(x.baru.cancel||0), rp(l), rp(u), (l? pct(u-l,l)+"%" : "—")]; }));
+  }
+  return h+'</div>';
+}
+
 function pRingkasan(){
   var gmv=bul("gmv_rb"), orders=bul("orders"), items=bul("items");
   var retur=bul("retur"), refund=bul("refund"), cancel=bul("cancel");
@@ -2876,7 +2985,7 @@ function pRingkasan(){
   var perBulan=urut(grup("BULAN","gmv_rb",function(r){return r.d1;},function(r){return cocok(r.d1,r.d2);}),false);
   var ordB=grup("BULAN","orders",function(r){return r.d1;},function(r){return cocok(r.d1,r.d2);});
 
-  return spandukAnomali() + '<div class="kpis">'
+  return spandukSumber() + spandukAnomali() + '<div class="kpis">'
     + kpi("Nilai penjualan", rp(gmv), fmt(orders)+" pesanan")
     + kpi("Rata-rata per pesanan", rp(gmv/(orders||1)), fmt(items)+" item")
     + kpi("Perlu dicek & dikirim", fmt(antrian), "belum tercatat terkirim", antrian?"warn":"")
@@ -3010,6 +3119,7 @@ function pAntrian(){
         EMBER.map(function(e){ var s=nyata.filter(e[1]), v=0; s.forEach(function(r){ v+=num(r[10]); });
           return [e[0], fmt(s.length), pct(s.length,nyata.length)+"%", rp(v/1000)]; }))
     + '</div></div>'
+    + catatanAntrianUnggahan()
     + cakupanDetail(ANT,"Antrian")
     + kerangkaDetail("det-ant","Daftar pesanan yang harus dikejar","Diurut dari yang paling telat. Klik satu baris untuk melihat isi pesanannya.");
 }
@@ -3030,7 +3140,7 @@ function pRetur(){
     {t:"Jenis",i:4,f:"kelas"},{t:"Alasan",i:6},{t:"Ekspedisi",i:7},{t:"Qty",i:9,n:1,f:"n"},{t:"Nilai",i:10,n:1,f:"rp0"}],
     baris:baris, nama:"retur-floralid", cari:"", hal:0, buka:null, bisaBuka:true};
 
-  return '<div class="kpis">'
+  return catatanReturUnggahan() + '<div class="kpis">'
     + kpi("Potensi hilang", rp(nilaiAgg), fmt(nRet)+" pesanan kembali", nilaiAgg?"bad":"")
     + kpi("Potongan dari penjualan", pct(nilaiAgg,gmv)+"%", "dari nilai penjualan periode ini","warn")
     + kpi("Tingkat retur", pct(nRet,orders)+"%", "dari "+fmt(orders)+" pesanan", pct(nRet,orders)>7?"bad":"warn")
@@ -3102,7 +3212,7 @@ function pData(){
   var kritis=q("status_kosong")+q("done_belum_kirim")+q("retur_tercatat_terkirim");
 
   var pKosong=pct(q("status_kosong"),orders);
-  return '<div class="kpis th-polos th-empat">'
+  return spandukSumber() + '<div class="kpis th-polos th-empat">'
     + kpi("Pesanan terpantau", fmt(orders), "Jan 2025 – "+tglPanjang(META.cutoff))
     + kpi("Masalah kritis", fmt(kritis), "menghalangi pemantauan operasional","bad")
     + kpi("Status kosong", fmt(q("status_kosong")),
@@ -3124,7 +3234,8 @@ function pData(){
     + temuan("info","Baru setelah itu angkanya layak dipakai menilai orang",
         "Sebelum itu, pakai dashboard ini untuk melihat beban dan menyiapkan barang — bukan untuk menilai kinerja.")
     + '</div>'
-    + panelAnomali() + '</div>';
+    + panelAnomali() + '</div>'
+    + panelSumber();
 }
 
 

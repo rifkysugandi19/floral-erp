@@ -15,6 +15,65 @@ copy-paste harian admin sales dari Seller Center ke database sales.
    SKU, rentang tanggal, nilai produk, status, dan peringatan kalau ada.
 4. Klik **Simpan** → baris dikirim ke Supabase lewat RPC `impor_sales_batch`.
 
+## Panduan harian admin sales
+
+Ini pengganti copy-paste ke Database Order untuk Shopee dan TikTok.
+
+1. **Tiap pagi, export dua file** dari Seller Center: Shopee (Pesanan Saya →
+   Semua → Ekspor) dan TikTok Shop (Orders → Manage Orders → Export Orders).
+2. **Rentang tanggal export: 30 hari terakhir**, bukan hanya kemarin. Status
+   pesanan berubah sesudah hari order (dikirim, selesai, batal, retur), dan
+   portal hanya tahu perubahan itu dari export yang mencakup tanggal ordernya.
+   Pesanan yang sama tidak tercatat dua kali; yang berubah hanya statusnya.
+3. Buka portal → Sales & Operasional → **Unggah Marketplace**, taruh kedua file,
+   cek pratinjau (jumlah pesanan dan nilai kira-kira sama dengan Seller Center),
+   lalu **Simpan**. Dashboard sales ikut diperbarui sesudah simpan.
+4. Pakai file **.xlsx asli** dari Seller Center. Jangan dibuka lalu disimpan
+   ulang di Excel/Sheets dulu, dan jangan disalin ke teks.
+5. WhatsApp tidak punya export, jadi pesanan WhatsApp **tetap dicatat di
+   Database Order** seperti sekarang sampai ada keputusan lain.
+
+Kapan copy-paste Shopee/TikTok ke Database Order boleh berhenti: sesudah owner
+memasang bulan pindah (lihat bagian berikut) dan angka di panel *Lama vs
+unggahan* dianggap cocok. Sampai saat itu, copy-paste jalan terus supaya
+dashboard tetap terisi.
+
+## Dashboard sales membaca unggahan
+
+Halaman Ringkasan, Penjualan, Antrian Kirim, Retur, Beban Harian, dan Kualitas
+Data bisa membaca data unggahan untuk Shopee dan TikTok, mulai dari satu bulan
+tertentu ("bulan pindah"). Bulan sebelumnya dan WhatsApp tetap dari Database
+Order (feed Google Sheets).
+
+- Diatur di `config.js`: `salesCutover: { shopee: "2026-12", tiktok: "2026-12" }`.
+  Kosong = semua masih dari Database Order (keadaan sekarang).
+- Coba dulu tanpa mengubah apa pun: buka portal dengan
+  `?pratinjau_unggahan=2026-12` di belakang alamat. Hanya browser itu yang
+  melihatnya; di halaman Kualitas Data ada panel *Sumber angka penjualan*
+  berisi cakupan unggahan, hari tanpa data, dan perbandingan lama vs unggahan.
+- Bulan pindah sebaiknya bulan yang **sudah diunggah lengkap dari tanggal 1**
+  (export satu bulan penuh sekali, lalu harian). Kalau belum ada unggahan sama
+  sekali untuk satu platform, dashboard otomatis tetap memakai Database Order.
+- Butuh fungsi `sales_dashboard` (migration `20261224130000`). Kalau bulan pindah
+  diisi tapi fungsinya belum dipasang, dashboard tetap memakai feed lama dan
+  menampilkan peringatan.
+
+Perubahan definisi untuk Shopee/TikTok sejak bulan pindah (rincian lengkap di
+`sales-feed/PEMETAAN.md`):
+
+- Pesanan dan nilai penjualan **tidak menghitung pesanan batal dan belum
+  bayar**. Database Order lama ikut menghitung pesanan yang batal sesudah
+  ditempel. Pembatalan tampil terpisah.
+- Nilai = subtotal produk sesudah diskon (sama dengan kolom Harga Total untuk
+  Shopee). Untuk TikTok, baris dengan qty lebih dari 1 di Database Order
+  tercatat qty × subtotal baris, padahal subtotal baris TikTok sudah memuat qty;
+  angka unggahan tidak menggandakannya.
+- Antrian kirim = pesanan berstatus Perlu Dikirim di export terakhir. Telat =
+  hari sejak bayar dikurangi batas kirim (`salesBatasKirimHari`, bawaan 2),
+  karena export TikTok tidak memuat batas kirim.
+- Retur dari status pengembalian di export dan kolom refund, bukan dari
+  database retur per resi.
+
 ## Aturan data
 
 | Tabel | Isi | Kunci |
@@ -41,6 +100,8 @@ copy-paste harian admin sales dari Seller Center ke database sales.
 - `../mod-unggah-sales.js` — tampilan halaman.
 - `../supabase/migrations/20261223120000_impor_sales_marketplace.sql` — tabel, RLS, RPC, view `v_sales_harian`.
 - `../supabase/migrations/20261224090000_rapikan_hak_view_sales.sql` — merapikan hak akses view (hanya authenticated SELECT).
+- `../supabase/migrations/20261224130000_dashboard_sales_dari_unggahan.sql` — fungsi baca-saja `sales_dashboard` untuk dashboard, plus perapian hak view yang sama dengan `20261224090000`.
+- `../sales-feed/gabung.js` — menggabungkan feed Database Order dengan rangkuman unggahan per bulan pindah; `../sales-feed/PEMETAAN.md` — angka lama vs sumber baru.
 
 ## Sebelum dipakai
 
@@ -52,7 +113,8 @@ Status produksi (24 Des 2026): migration `20261223120000` sudah dijalankan di
 Supabase produksi dan terverifikasi (4 tabel dengan RLS, 4 policy baca,
 3 fungsi security definer yang hanya bisa dipanggil `authenticated`,
 view `v_sales_harian` security_invoker, tabel hanya SELECT untuk
-`authenticated`). File `20261224090000` belum dijalankan.
+`authenticated`). File `20261224090000` dan `20261224130000` belum dijalankan;
+cukup jalankan `20261224130000` karena isinya sudah mencakup `20261224090000`.
 
 Uji dengan export asli 15 Des 2026 (file tidak di-commit): Shopee 269 pesanan /
 292 baris SKU dan TikTok 14 pesanan (file teks TikTok terpotong) cocok dengan
@@ -132,6 +194,7 @@ pendaftaran akun baru (termasuk lewat Google) dibuka untuk siapa saja.
 ```
 node sales-impor/test/run-tests.js          # mapping, upsert, kunci, status
 node sales-impor/test/baca-file-test.js     # baca xlsx/csv
+node sales-feed/test/gabung-test.js         # gabungan feed lama + unggahan
 ```
 
 `run-tests.js [folder]` juga bisa diberi folder fixture teks dari file asli.
