@@ -36,12 +36,19 @@ copy-paste harian admin sales dari Seller Center ke database sales.
 - `baca-file.js` — xlsx (lewat `vendor/exceljs.min.js`, ExcelJS 4.4.0, MIT) dan csv jadi array baris.
 - `../mod-unggah-sales.js` — tampilan halaman.
 - `../supabase/migrations/20261223120000_impor_sales_marketplace.sql` — tabel, RLS, RPC, view `v_sales_harian`.
+- `../supabase/migrations/20261224090000_rapikan_hak_view_sales.sql` — merapikan hak akses view (hanya authenticated SELECT).
 
 ## Sebelum dipakai
 
 1. Jalankan cek baca-saja di bawah (SQL Editor Supabase). Semuanya hanya
    membaca, tidak mengubah apa pun.
 2. Jalankan migration, idealnya dulu di branch/proyek Supabase uji.
+
+Status produksi (24 Des 2026): migration `20261223120000` sudah dijalankan di
+Supabase produksi dan terverifikasi (4 tabel dengan RLS, 4 policy baca,
+3 fungsi security definer yang hanya bisa dipanggil `authenticated`,
+view `v_sales_harian` security_invoker, tabel hanya SELECT untuk
+`authenticated`). File `20261224090000` belum dijalankan.
 
 ### Cek baca-saja sebelum migration
 
