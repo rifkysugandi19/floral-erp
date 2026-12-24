@@ -200,7 +200,7 @@
   }
 
   /* ---------- tampilan ---------- */
-  var CSS = ".ung-drop{border:2px dashed var(--line);border-radius:14px;padding:26px 18px;text-align:center;background:var(--surface-2);cursor:pointer}"
+  var CSS = ".ung-drop{display:block;border:2px dashed var(--line);border-radius:14px;padding:26px 18px;text-align:center;background:var(--surface-2);cursor:pointer}"
     + ".ung-drop.aktif{border-color:var(--rose);background:var(--surface)}"
     + ".ung-drop b{display:block;font-size:15px;margin-bottom:4px}.ung-drop span{font-size:12.5px;color:var(--muted)}"
     + ".ung-aksi{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}"
@@ -323,5 +323,7 @@
       tambahFile(e.dataTransfer && e.dataTransfer.files); });
   }
 
-  window.__UNGGAH = { html: html, pasang: pasang };
+  window.__UNGGAH = { html: html, pasang: pasang,
+    /* dipakai juga oleh mod-resi.js */
+    alat: { esc: esc, fmt: fmt, tgl: tgl, muatExcel: muatExcel, bacaBuffer: bacaBuffer, pasangCss: pasangCss } };
 })();
