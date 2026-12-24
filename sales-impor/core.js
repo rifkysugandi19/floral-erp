@@ -14,6 +14,10 @@
  *   TIKTOK_SETTLEMENT : Laporan settlement TikTok Shop (sheet "Detail pesanan")
  */
 
+// Dibungkus fungsi supaya nama-nama di bawah tidak jadi variabel global di
+// portal (hanya SalesImporCore yang keluar).
+(function (root) {
+
 // ---------------------------------------------------------------------------
 // Skema tabel tujuan
 // ---------------------------------------------------------------------------
@@ -580,7 +584,8 @@ var SalesImporCore = {
   toNum: toNum, toDate: toDate, toId: toId, normStatus: normStatus, detectFile: detectFile,
   parseFile: parseFile, planUpsert: planUpsert, ymd: ymd, tsLokal: tsLokal, untukDb: untukDb
 };
-if (typeof window !== 'undefined') window.SalesImporCore = SalesImporCore;
+if (root) root.SalesImporCore = SalesImporCore;
 
 // Ekspor untuk pengujian di Node.
-if (typeof module !== 'undefined') module.exports = SalesImporCore;
+if (typeof module !== 'undefined' && module.exports) module.exports = SalesImporCore;
+})(typeof window !== 'undefined' ? window : null);

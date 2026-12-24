@@ -39,8 +39,74 @@ copy-paste harian admin sales dari Seller Center ke database sales.
 
 ## Sebelum dipakai
 
-1. Cek asumsi di kepala file migration (`profiles.role`, `profiles.moduls` berisi `sales`).
+1. Jalankan cek baca-saja di bawah (SQL Editor Supabase). Semuanya hanya
+   membaca, tidak mengubah apa pun.
 2. Jalankan migration, idealnya dulu di branch/proyek Supabase uji.
+
+### Cek baca-saja sebelum migration
+
+Hak simpan di halaman ini bergantung pada `profiles.role` dan `profiles.moduls`.
+Kalau pengguna bisa mengubah dua kolom itu di barisnya sendiri, siapa pun yang
+bisa login (termasuk akun Google baru, kalau pendaftaran terbuka) bisa memberi
+dirinya akses. Itu juga berlaku untuk data portal yang sudah ada.
+
+```sql
+-- 1. Bentuk kolom: role dan moduls tipenya apa (text, text[], jsonb, enum)?
+select column_name, data_type, udt_name
+from information_schema.columns
+where table_schema = 'public' and table_name = 'profiles'
+order by ordinal_position;
+
+-- 2. RLS profiles aktif?
+select relrowsecurity, relforcerowsecurity
+from pg_class where oid = 'public.profiles'::regclass;
+
+-- 3. Policy profiles. Yang dicari: policy UPDATE/INSERT untuk authenticated
+--    dengan using/with check seperti (id = auth.uid()) tanpa batas kolom.
+select policyname, cmd, roles, qual, with_check
+from pg_policies where schemaname = 'public' and tablename = 'profiles';
+
+-- 4. Hak tabel dan kolom untuk anon/authenticated. Aman kalau UPDATE/INSERT
+--    tidak mencakup kolom role dan moduls.
+select grantee, privilege_type
+from information_schema.role_table_grants
+where table_schema = 'public' and table_name = 'profiles'
+  and grantee in ('anon', 'authenticated');
+select grantee, privilege_type, column_name
+from information_schema.column_privileges
+where table_schema = 'public' and table_name = 'profiles'
+  and grantee in ('anon', 'authenticated')
+  and privilege_type in ('INSERT', 'UPDATE')
+  and column_name in ('role', 'moduls');
+
+-- 5. Trigger yang membuat/mengisi profiles saat akun baru dibuat
+--    (nilai awal role/moduls untuk akun baru harus tanpa akses).
+select tgrelid::regclass as tabel, tgname, pg_get_triggerdef(t.oid)
+from pg_trigger t
+where tgrelid in ('public.profiles'::regclass, 'auth.users'::regclass)
+  and not tgisinternal;
+
+-- 6. Siapa yang akan bisa menyimpan dan membaca data sales setelah migration.
+select nama, email, role, moduls
+from public.profiles
+where role = 'owner' or coalesce(to_jsonb(moduls), '[]'::jsonb) ? 'sales';
+
+-- 7. Nama yang akan dibuat migration belum dipakai.
+select table_name from information_schema.tables
+where table_schema = 'public'
+  and table_name in ('sales_order_line', 'sales_order_header', 'sales_settlement',
+                     'sales_import_log', 'v_sales_harian');
+select routine_name from information_schema.routines
+where routine_schema = 'public'
+  and routine_name in ('boleh_impor_sales', 'impor_sales_batch', 'catat_impor_sales');
+```
+
+Hasil yang diharapkan: no. 3 dan 4 tidak memberi authenticated hak mengubah
+`role`/`moduls`; no. 5 memberi akun baru role `pending` tanpa modul; no. 6
+berisi hanya owner dan admin sales; no. 7 kosong. Kalau `moduls` ternyata teks
+biasa (mis. `"sales,ops"`), `boleh_impor_sales()` perlu disesuaikan dulu.
+Di dasbor Supabase, cek juga Authentication > Sign In / Providers: apakah
+pendaftaran akun baru (termasuk lewat Google) dibuka untuk siapa saja.
 3. Uji dengan **1 file export asli per marketplace** dari akun Floral.id. Logika
    pesanan sejauh ini baru diuji dengan data sintetis yang disusun dari
    referensi kolom Seller Center.

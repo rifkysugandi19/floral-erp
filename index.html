@@ -5500,7 +5500,8 @@ function render(){
   sinkronBulan();
   document.getElementById("h1").textContent=JUDUL[PAGE];
   document.getElementById("crumb").textContent="Floral.id / "+(mod==="kas"?"Finance & Cashflow":mod==="event"?"Marketing & Event":mod==="sos"?"Sosmed / Konten":mod==="hr"?"HR":mod==="prd"?"Produksi":"Sales & Operasional");
-  document.getElementById("lbl-plat").hidden=(mod!=="ops");
+  /* filter platform/periode tidak berlaku untuk halaman unggah */
+  document.getElementById("lbl-plat").hidden=(mod!=="ops" || PAGE==="unggah");
   if(mod==="prd"){
     var P=window.__PRD;
     document.getElementById("m-per").textContent="Periode "+(P? P.periode() : "—");
@@ -5535,6 +5536,9 @@ function render(){
     }
     document.getElementById("m-per").textContent="Periode "+(FM!=="all"? labelBulan() : FY!=="all"? "Tahun "+FY : labelYm(MK.awal||"")+" – "+tglPanjang(MK.cutoff));
     document.getElementById("m-row").textContent=fmt(MK.baris||0)+" transaksi tercatat";
+  } else if(PAGE==="unggah"){
+    document.getElementById("m-per").textContent="Export Shopee & TikTok Shop";
+    document.getElementById("m-row").textContent="masuk ke database sales";
   } else {
     document.getElementById("m-per").textContent="Periode "+(FM!=="all"? labelBulan() : FY!=="all"? "Tahun "+FY : "Jan 2025 – "+tglPanjang(META.cutoff));
     document.getElementById("m-row").textContent=fmt(bul("orders"))+" pesanan terpilih";

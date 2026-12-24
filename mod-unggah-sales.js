@@ -17,7 +17,7 @@
   var POTONG = 500;               // baris per panggilan RPC
   var MAKS_MB = 40;
 
-  var S = { files: [], sibuk: false, log: null, harian: null, galatDb: "", el: null, muatAwal: false };
+  var S = { files: [], sibuk: false, log: null, harian: null, galatDb: "", boleh: null, el: null, muatAwal: false };
   var nomor = 0;
 
   /* ---------- util ---------- */
@@ -162,7 +162,7 @@
   }
 
   function simpanSemua() {
-    if (S.sibuk || !sb()) return;
+    if (S.sibuk || !sb() || S.boleh === false) return;
     var antre = S.files.filter(function (f) { return f.status === "siap" || f.status === "gagal-simpan"; });
     if (!antre.length) return;
     S.sibuk = true; gambar();
@@ -185,8 +185,12 @@
     var dariS = dari.getFullYear() + "-" + ("0" + (dari.getMonth() + 1)).slice(-2) + "-" + ("0" + dari.getDate()).slice(-2);
     return Promise.all([
       sb().from("sales_import_log").select("waktu,nama_file,jenis_file,baris_terbaca,ringkasan").order("waktu", { ascending: false }).limit(15),
-      sb().from("v_sales_harian").select("*").gte("tanggal", dariS).order("tanggal", { ascending: false })
+      sb().from("v_sales_harian").select("*").gte("tanggal", dariS).order("tanggal", { ascending: false }),
+      sb().rpc("boleh_impor_sales")
     ]).then(function (r) {
+      /* Tab ini tampil untuk siapa pun yang bisa membaca feed sales, tapi hak
+         menyimpan diatur terpisah di Supabase (profiles.role/moduls). */
+      S.boleh = r[2] && !r[2].error ? r[2].data === true : null;
       var e = r[0].error || r[1].error;
       if (e) { S.galatDb = /does not exist|schema cache|Could not find/i.test(e.message || "") ?
         "Tabel impor sales belum dipasang di Supabase, jadi file belum bisa disimpan. Pratinjau tetap bisa dipakai untuk mengecek file." :
@@ -277,9 +281,10 @@
       + "<span>.xlsx atau .csv · boleh beberapa file sekaligus · data pembeli (nama, telepon, alamat) tidak disimpan</span>"
       + '<input type="file" multiple accept=".xlsx,.csv" hidden data-pilih="1"></label>';
     if (S.galatDb) h += '<div class="note" style="margin-top:12px">' + esc(S.galatDb) + "</div>";
+    else if (S.boleh === false) h += '<div class="note" style="margin-top:12px">Akun ini bisa melihat pratinjau, tapi belum punya akses menyimpan data sales. Minta owner membuka modul sales untuk akunmu.</div>';
     S.files.forEach(function (f) { h += kartuFile(f); });
     if (S.files.length) {
-      h += '<div class="ung-aksi"><button type="button" class="ung-btn utama" data-simpan="1"' + ((!siap || S.sibuk || membaca || !sb()) ? " disabled" : "") + ">"
+      h += '<div class="ung-aksi"><button type="button" class="ung-btn utama" data-simpan="1"' + ((!siap || S.sibuk || membaca || !sb() || S.boleh === false) ? " disabled" : "") + ">"
         + (S.sibuk ? "Menyimpan…" : "Simpan " + siap + " file ke database") + "</button>"
         + '<button type="button" class="ung-btn" data-kosong="1"' + (S.sibuk ? " disabled" : "") + ">Kosongkan daftar</button></div>";
     }
