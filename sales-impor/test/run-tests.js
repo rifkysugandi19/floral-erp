@@ -132,6 +132,10 @@ const tanpaPenanda = [shopeeHdr.filter(h => h !== 'SKU Induk')];
 check(!!core.parseFile([{ name: 'x', rows: tanpaPenanda }]).error, 'File tanpa kolom penanda (SKU Induk) tidak ditebak-tebak');
 check(core.toNum('Rp 1.250.000') === 1250000 && core.toNum('-11.272') === -11272 && core.toNum('1,234.5') === 1234.5, 'Angka format Indonesia/Inggris terbaca benar');
 check(core.normStatus('Selesai') === 'selesai' && core.normStatus('Perlu Dikirim') === 'perlu_dikirim' && core.normStatus('Completed') === 'selesai', 'Status dinormalkan');
+check(core.normStatus('Pesanan diterima, namun Pembeli masih dapat mengajukan pengembalian hingga 20-12-2026') === 'selesai', 'Shopee "Pesanan diterima, namun ... pengembalian" = selesai, bukan retur');
+check(core.normStatus('Pesanan Diterima', 'Pengembalian Diproses') === 'retur', 'Shopee Pesanan Diterima + Pengembalian Diproses = retur');
+check(core.normStatus('Dikirim / Terkirim') === 'selesai' && core.normStatus('Dikirim / Dalam perjalanan') === 'dikirim', 'TikTok substatus Terkirim = selesai');
+check(core.normStatus('Perlu dikirim / Menunggu pengambilan') === 'perlu_dikirim' && core.normStatus('Dibatalkan / Dibatalkan') === 'batal', 'TikTok status Indonesia');
 
 
 // --- 5. Bentuk baris untuk Supabase ---
@@ -144,6 +148,65 @@ check(core.normStatus('Selesai') === 'selesai' && core.normStatus('Perlu Dikirim
   check(!('pertama_masuk' in rows[0]) && !('sumber_file' in rows[0]) && !('_ord' in rows[0]), 'untukDb: kolom waktu impor dan _ord tidak dikirim');
   const semua = core.untukDb(core.ORDER_COLUMNS, sp.r1.records);
   check(semua.length === sp.r1.records.length && semua.every(r => typeof r.key === 'string' && r.no_pesanan), 'untukDb: semua baris order punya key dan no_pesanan');
+}
+
+// --- 6. Bentuk export pesanan asli (15 Des 2026), DATA PALSU ---
+// Header persis sama dengan export Seller Center yang dikirim Rifky; isi baris
+// dikarang (nomor pesanan, nama, alamat palsu). File aslinya tidak di-commit.
+{
+  const SH = ["No. Pesanan", "Status Pesanan", "Alasan Pembatalan", "Status Pembatalan/ Pengembalian", "No. Resi", "Opsi Pengiriman", "Antar ke counter/ pick-up", "Pesanan Harus Dikirimkan Sebelum (Menghindari keterlambatan)", "Waktu Pengiriman Diatur", "Waktu Pesanan Dibuat", "Waktu Pembayaran Dilakukan", "Tipe Pesanan", "Metode Pembayaran", "SKU Induk", "Nama Produk", "Nomor Referensi SKU", "Nama Variasi", "Harga Awal", "Harga Setelah Diskon", "Jumlah", "Returned quantity", "Subtotal Pesanan", "Total Diskon", "Diskon Dari Penjual", "Diskon Dari Shopee", "Berat Produk", "Jumlah Produk di Pesan", "Total Berat", "Voucher Ditanggung Penjual", "Cashback Koin", "Voucher Ditanggung Shopee", "Paket Diskon", "Paket Diskon (Diskon dari Shopee)", "Paket Diskon (Diskon dari Penjual)", "Potongan Koin Shopee", "Diskon Kartu Kredit", "Ongkos Kirim Dibayar oleh Pembeli", "Estimasi Potongan Biaya Pengiriman", "Ongkos Kirim Pengembalian Barang", "Total Pembayaran", "Perkiraan Ongkos Kirim", "Catatan dari Pembeli", "Catatan", "Username (Pembeli)", "Nama Penerima", "No. Telepon", "Alamat Pengiriman", "Kota/Kabupaten", "Provinsi", "Waktu Pesanan Selesai"];
+  const TT = ["Order ID", "Order Status", "Order Substatus", "Cancelation/Return Type", "Normal or Pre-order", "SKU ID", "Seller SKU", "Product Name", "Variation", "Quantity", "Sku Quantity of return", "SKU Unit Original Price", "SKU Subtotal Before Discount", "SKU Platform Discount", "SKU Seller Discount", "SKU Subtotal After Discount", "Shipping Fee After Discount", "Original Shipping Fee", "Shipping Fee Seller Discount", "Shipping Fee Platform Discount", "Distance Shipping Fee", "Distance Fee", "Order Refund Amount", "Payment platform discount", "Buyer Service Fee", "Handling Fee", "Shipping Insurance", "Item Insurance", "Order Amount", "Created Time", "Paid Time", "RTS Time", "Shipped Time", "Delivered Time", "Cancelled Time", "Cancel By", "Cancel Reason", "Fulfillment Type", "Warehouse Name", "Tracking ID", "Delivery Option", "Shipping Provider Name", "Buyer Message", "Buyer Username", "Recipient", "Phone #", "Zipcode", "Country", "Province", "Regency and City"];
+  const baris = (hdr, isi) => hdr.map(k => (k in isi ? isi[k] : ''));
+  const spBase = { 'Opsi Pengiriman': 'SPX Hemat', 'Metode Pembayaran': 'COD', 'Nama Produk': 'Produk Contoh',
+    'Harga Awal': '250.000', 'Returned quantity': '0', 'Kota/Kabupaten': 'KOTA CONTOH', 'Provinsi': 'JAWA BARAT',
+    'Username (Pembeli)': 'pembeli_palsu', 'Nama Penerima': 'P****u', 'No. Telepon': '******00' };
+  const spRows = [SH,
+    baris(SH, { ...spBase, 'No. Pesanan': '261215AAAA0001', 'Status Pesanan': 'Batal', 'Alasan Pembatalan': 'Dibatalkan oleh Pembeli',
+      'Waktu Pesanan Dibuat': '2026-12-15 00:01', 'Waktu Pembayaran Dilakukan': '-', 'Nomor Referensi SKU': 'A-black', 'Nama Variasi': 'A - Black',
+      'Harga Setelah Diskon': '168.000', 'Jumlah': '2', 'Subtotal Pesanan': '336.000', 'Diskon Dari Penjual': '164.000', 'Total Pembayaran': '0' }),
+    baris(SH, { ...spBase, 'No. Pesanan': '261215AAAA0002', 'Status Pesanan': 'Pesanan diterima, namun Pembeli masih dapat mengajukan pengembalian hingga 20-12-2026',
+      'Waktu Pesanan Dibuat': '2026-12-15 08:10', 'Waktu Pembayaran Dilakukan': '2026-12-15 08:11', 'SKU Induk': 'A', 'Nomor Referensi SKU': 'A-black', 'Nama Variasi': 'A - Black',
+      'Harga Setelah Diskon': '190.000', 'Jumlah': '1', 'Subtotal Pesanan': '190.000', 'Total Pembayaran': '345.500' }),
+    baris(SH, { ...spBase, 'No. Pesanan': '261215AAAA0002', 'Status Pesanan': 'Pesanan diterima, namun Pembeli masih dapat mengajukan pengembalian hingga 20-12-2026',
+      'Waktu Pesanan Dibuat': '2026-12-15 08:10', 'Waktu Pembayaran Dilakukan': '2026-12-15 08:11', 'Nomor Referensi SKU': 'B-nude', 'Nama Variasi': 'B - Nude',
+      'Harga Setelah Diskon': '155.500', 'Jumlah': '1', 'Subtotal Pesanan': '155.500', 'Total Pembayaran': '345.500' }),
+    baris(SH, { ...spBase, 'No. Pesanan': '261215AAAA0003', 'Status Pesanan': 'Pesanan Diterima', 'Status Pembatalan/ Pengembalian': 'Pengembalian Diproses',
+      'Waktu Pesanan Dibuat': '2026-12-15 09:00', 'Waktu Pembayaran Dilakukan': '2026-12-15 09:00', 'Nomor Referensi SKU': 'C-red', 'Nama Variasi': 'C - Red',
+      'Harga Setelah Diskon': '194.700', 'Jumlah': '1', 'Subtotal Pesanan': '194.700', 'Total Pembayaran': '158.043' })
+  ];
+  const s6 = core.parseFile([{ name: 'orders', rows: spRows }], { dayFirst: true });
+  check(s6.type === 'SHOPEE_ORDER' && s6.records.length === 4 && s6.headers.length === 3, 'Export Shopee asli: dikenali, 4 baris SKU, 3 pesanan');
+  const st = {}; s6.headers.forEach(x => st[x.no_pesanan] = x.status);
+  check(st['261215AAAA0001'] === 'batal' && st['261215AAAA0002'] === 'selesai' && st['261215AAAA0003'] === 'retur', 'Export Shopee asli: status batal / selesai / retur');
+  const p2 = s6.headers.find(x => x.no_pesanan === '261215AAAA0002');
+  check(p2.total_pembayaran === 345500 && p2.total_subtotal_sku === 345500 && p2.jumlah_baris_sku === 2, 'Export Shopee asli: Total Pembayaran yang diulang per SKU dihitung sekali, angka bertitik terbaca');
+  const b1 = s6.records[0];
+  check(b1.waktu_bayar === '' && b1.subtotal === 336000 && b1.diskon_penjual === 164000 && b1.sku_induk === '' && b1.metode_bayar === 'COD', 'Export Shopee asli: waktu bayar "-" kosong, Subtotal Pesanan dipakai, SKU Induk kosong boleh');
+
+  const ttBase = { 'Normal or Pre-order': 'Normal', 'Product Name': 'Produk Contoh', 'Sku Quantity of return': '0',
+    'Shipping Fee After Discount': '0', 'Buyer Username': 'pembeli_palsu', 'Recipient': 'P****u', 'Phone #': '(+62)8******00',
+    'Country': 'Indonesia', 'Province': 'Jawa Barat', 'Regency and City': 'Kota Contoh', 'Shipping Provider Name': 'J&T Express' };
+  const ket = TT.map(() => 'Keterangan kolom (baris kedua export TikTok).');
+  const ttRows = [TT, ket,
+    baris(TT, { ...ttBase, 'Order ID': '580000000000000001', 'Order Status': 'Perlu dikirim', 'Order Substatus': 'Menunggu pengambilan',
+      'SKU ID': '1730000000000000001', 'Seller SKU': 'A-black', 'Variation': 'A - Black', 'Quantity': '1', 'SKU Unit Original Price': '350000',
+      'SKU Subtotal Before Discount': '350000', 'SKU Platform Discount': '6000', 'SKU Seller Discount': '145500', 'SKU Subtotal After Discount': '198500',
+      'Order Amount': '200485', 'Created Time': '15/12/2026 23:55:02' }),
+    baris(TT, { ...ttBase, 'Order ID': '580000000000000002', 'Order Status': 'Dikirim', 'Order Substatus': 'Terkirim',
+      'SKU ID': '1730000000000000002', 'Seller SKU': 'B-nude', 'Variation': 'B - Nude', 'Quantity': '2', 'SKU Unit Original Price': '250000',
+      'SKU Subtotal Before Discount': '500000', 'SKU Platform Discount': '12000', 'SKU Seller Discount': '123200', 'SKU Subtotal After Discount': '364800',
+      'Order Amount': '370000', 'Created Time': '03/12/2026 10:00:00', 'Paid Time': '03/12/2026 10:01:00', 'Delivered Time': '06/12/2026 14:00:00' }),
+    baris(TT, { ...ttBase, 'Order ID': '580000000000000003', 'Order Status': 'Dibatalkan', 'Order Substatus': 'Dibatalkan', 'Cancelation/Return Type': 'Cancel',
+      'SKU ID': '1730000000000000003', 'Seller SKU': 'C-red', 'Variation': 'C - Red', 'Quantity': '1', 'Sku Quantity of return': '1',
+      'SKU Unit Original Price': '250000', 'SKU Subtotal Before Discount': '250000', 'SKU Platform Discount': '6000', 'SKU Seller Discount': '61600',
+      'SKU Subtotal After Discount': '182400', 'Order Refund Amount': '182400', 'Order Amount': '182400', 'Created Time': '15/12/2026 07:00:00' })
+  ];
+  const t6 = core.parseFile([{ name: 'OrderSKUList', rows: ttRows }], { dayFirst: true });
+  check(t6.type === 'TIKTOK_ORDER' && t6.records.length === 3, 'Export TikTok asli: dikenali, baris keterangan dilewati, 3 baris');
+  const ts = {}; t6.headers.forEach(x => ts[x.no_pesanan] = x);
+  check(ts['580000000000000001'].status === 'perlu_dikirim' && ts['580000000000000002'].status === 'selesai' && ts['580000000000000003'].status === 'batal', 'Export TikTok asli: status Indonesia (Perlu dikirim / Dikirim-Terkirim / Dibatalkan)');
+  check(core.ymd(t6.records[1].tanggal_order) === '2026-12-03' && core.ymd(t6.records[1].tanggal_selesai) === '2026-12-06', 'Export TikTok asli: tanggal dd/mm/yyyy terbaca hari dulu');
+  check(ts['580000000000000003'].refund === 182400 && t6.records[2].qty_retur === 1, 'Export TikTok asli: pesanan batal tetap menyimpan refund dan qty retur');
 }
 
 // Untuk uji SQL lokal: DUMP_DIR=/tmp/x node sales-impor/test/run-tests.js

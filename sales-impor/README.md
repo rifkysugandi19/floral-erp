@@ -29,6 +29,10 @@ copy-paste harian admin sales dari Seller Center ke database sales.
 - Sel kosong di file baru **tidak** menghapus isi lama (mis. resi atau total bayar).
 - Order ID dan SKU ID disimpan sebagai teks (ID TikTok 18–19 digit).
 - Nama, telepon, dan alamat lengkap pembeli tidak disimpan; hanya kota dan provinsi.
+- Status dibakukan jadi `belum_bayar`, `perlu_dikirim`, `dikirim`, `selesai`, `retur`, `batal`.
+  Shopee "Pesanan diterima, namun Pembeli masih dapat mengajukan pengembalian ..." dan
+  TikTok "Dikirim / Terkirim" dihitung `selesai` (barang sudah sampai). `retur` hanya kalau
+  kolom Status Pembatalan/ Pengembalian (Shopee) atau Cancelation/Return Type (TikTok) berisi pengembalian.
 
 ## Berkas
 
@@ -49,6 +53,11 @@ Supabase produksi dan terverifikasi (4 tabel dengan RLS, 4 policy baca,
 3 fungsi security definer yang hanya bisa dipanggil `authenticated`,
 view `v_sales_harian` security_invoker, tabel hanya SELECT untuk
 `authenticated`). File `20261224090000` belum dijalankan.
+
+Uji dengan export asli 15 Des 2026 (file tidak di-commit): Shopee 269 pesanan /
+292 baris SKU dan TikTok 14 pesanan (file teks TikTok terpotong) cocok dengan
+hitungan langsung dari file untuk jumlah pesanan, baris, qty, nilai produk,
+total bayar, dan refund per status.
 
 ### Cek baca-saja sebelum migration
 

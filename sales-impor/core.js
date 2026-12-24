@@ -87,7 +87,7 @@ var ALIASES = {
     harga_satuan:    ['harga setelah diskon', 'deal price'],
     qty:             ['jumlah', 'quantity'],
     qty_retur:       ['returned quantity', 'jumlah dikembalikan'],
-    subtotal:        ['total harga produk', 'product subtotal'],
+    subtotal:        ['subtotal pesanan', 'total harga produk', 'product subtotal'],
     diskon_penjual:  ['diskon dari penjual', 'seller discount'],
     diskon_platform: ['diskon dari shopee', 'shopee rebate', 'shopee discount'],
     kota:            ['kota/kabupaten', 'city'],
@@ -170,8 +170,12 @@ var REQUIRED = {
 
 var STATUS_RULES = [
   [/batal|cancel/i, 'batal'],
+  // Shopee: "Pesanan diterima, namun Pembeli masih dapat mengajukan pengembalian
+  // hingga ..." = barang sudah sampai, masa komplain masih jalan. Bukan retur.
+  // Retur sungguhan terbaca dari kolom Status Pembatalan/ Pengembalian.
+  [/^pesanan diterima/i, 'selesai'],
   [/pengembalian|retur|return|refund/i, 'retur'],
-  [/selesai|completed|delivered|diterima/i, 'selesai'],
+  [/selesai|completed|delivered|diterima|terkirim/i, 'selesai'],
   [/perlu dikirim|to ship|awaiting shipment|siap dikirim|dikemas|processed|diproses/i, 'perlu_dikirim'],
   [/sedang dikirim|dikirim|shipped|in transit|awaiting collection|siap diambil/i, 'dikirim'],
   [/belum bayar|unpaid|menunggu pembayaran|awaiting payment/i, 'belum_bayar']
@@ -376,7 +380,8 @@ function parseOrders(det, opts) {
       kota: cleanText(get(row, idx, 'kota')),
       provinsi: cleanText(get(row, idx, 'provinsi'))
     };
-    rec.status = normStatus(get(row, idx, 'status_asli'), get(row, idx, 'status_retur'));
+    // TikTok: substatus ikut dibaca ("Dikirim / Terkirim" = sudah sampai).
+    rec.status = normStatus(rec.status_asli, get(row, idx, 'status_retur'));
     if (platform === 'shopee') {
       rec.harga_satuan = toNum(get(row, idx, 'harga_satuan'));
       var sub = get(row, idx, 'subtotal');
