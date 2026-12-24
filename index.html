@@ -1,6 +1,9 @@
 <meta charset="utf-8">
 <title>Portal Floral.id</title>
 <script src="config.js"></script>
+<script src="sales-impor/core.js"></script>
+<script src="sales-impor/baca-file.js"></script>
+<script src="mod-unggah-sales.js"></script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -189,6 +192,7 @@ footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);font-si
       <button role="tab" data-p="retur"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>Retur</button>
       <button role="tab" data-p="beban"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V12M10 20V6M15 20v-9M20 20V9"/></svg>Beban Harian</button>
       <button role="tab" data-p="data"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Kualitas Data</button>
+      <button role="tab" data-p="unggah"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>Unggah Marketplace</button>
       <span class="grp">Finance</span>
       <button role="tab" data-p="kas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v12H3z"/><circle cx="12" cy="13" r="2.5"/></svg>Ringkasan Kas</button>
       <button role="tab" data-p="lr"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l4 4v14H5z"/><path d="M8 12h8M8 16h5M8 8h4"/></svg>Laba Rugi</button>
@@ -251,6 +255,7 @@ footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);font-si
     <section class="page" id="p-retur" hidden></section>
     <section class="page" id="p-beban" hidden></section>
     <section class="page" id="p-data" hidden></section>
+    <section class="page" id="p-unggah" hidden></section>
     <section class="page" id="p-kas" hidden></section>
     <section class="page" id="p-lr" hidden></section>
     <section class="page" id="p-aruskas" hidden></section>
@@ -2467,6 +2472,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.10";
 
 const CFG = window.FLORAL_CONFIG || {};
 const sb = (CFG.url && CFG.key) ? createClient(CFG.url, CFG.key) : null;
+/* halaman Unggah Marketplace (mod-unggah-sales.js) menulis lewat RPC dengan sesi yang sama */
+window.__FL.sb = sb;
 const gate = document.getElementById("gate");
 const gerr = document.getElementById("g-err");
 if (!sb) gerr.textContent = "config.js belum diisi — kunci Supabase belum dipasang.";
@@ -2511,7 +2518,7 @@ const kunciDari = r => (PETA.find(p => String(r || "").indexOf(p[0]) === 0) || [
    jadi haknya ditentukan data, bukan ditebak di sisi browser. */
 const SYARAT = {
   ringkasan:"sales.feed", jual:"sales.feed", antrian:"sales.feed", retur:"sales.feed",
-  beban:"sales.feed", data:"sales.feed",
+  beban:"sales.feed", data:"sales.feed", unggah:"sales.feed",
   kas:"finance.feed", lr:"finance.feed", aruskas:"finance.feed",
   terima:"finance.feed", biaya:"finance.feed",
   rekening:"finance.feed", peta:"finance.feed", transaksi:"finance.feed",
@@ -5458,9 +5465,11 @@ return {
 };
 })();
 
-var GAMBAR={ringkasan:pRingkasan, jual:pJual, antrian:pAntrian, retur:pRetur, beban:pBeban, data:pData, kas:pKas, lr:pLabaRugi, aruskas:pArusKas, terima:pTerima, biaya:pBiaya, rekening:pRekening, peta:pPeta, transaksi:pTransaksi, event:pEvent, eo:pEo, kurva:pKurva, daftarev:pDaftarEvent, hariev:pHariEvent, dataev:pDataEvent, sos:pSosmed, konten:pKonten, datasos:pDataSos, hr:pHr, tim:pTim, rapor:pRapor, datahr:pDataHr, prd:prdG("prd"), prdcmt:prdG("prdcmt"), prdsteam:prdG("prdsteam"), prdstok:prdG("prdstok"), prdorder:prdG("prdorder"), prdlacak:prdG("prdlacak")};
-var JUDUL={ringkasan:"Ringkasan", jual:"Penjualan & Produk", antrian:"Antrian Kirim", retur:"Retur", beban:"Beban Harian", data:"Kualitas Data", kas:"Ringkasan Kas", lr:"Laba Rugi", aruskas:"Laporan Arus Kas", terima:"Penerimaan", biaya:"Biaya", rekening:"Rekening & Saldo", peta:"Peta Klasifikasi", transaksi:"Transaksi", event:"Ringkasan Event", eo:"Penyelenggara & Kota", kurva:"Kurva Hari", daftarev:"Daftar Event", hariev:"Rincian Harian", dataev:"Kualitas Data Event", sos:"Ringkasan Sosmed", konten:"Corong & Interaksi", datasos:"Kualitas Data Sosmed", hr:"Progres 360", tim:"Komposisi Tim", rapor:"Rapor 360", datahr:"Kualitas Data HR", prd:"Ringkasan Produksi", prdcmt:"CMT", prdsteam:"Steamer", prdstok:"Stok Gudang & Bahan", prdorder:"Pesanan & Retur", prdlacak:"Lacak Kode"};
-var MODUL={ringkasan:"ops", jual:"ops", antrian:"ops", retur:"ops", beban:"ops", data:"ops", kas:"kas", lr:"kas", aruskas:"kas", terima:"kas", biaya:"kas", rekening:"kas", peta:"kas", transaksi:"kas", event:"event", eo:"event", kurva:"event", daftarev:"event", hariev:"event", dataev:"event", sos:"sos", konten:"sos", datasos:"sos", hr:"hr", tim:"hr", rapor:"hr", datahr:"hr", prd:"prd", prdcmt:"prd", prdsteam:"prd", prdstok:"prd", prdorder:"prd", prdlacak:"prd"};
+function pUnggah(){ return window.__UNGGAH ? window.__UNGGAH.html()
+  : '<div class="panel state"><h3>Halaman unggah tidak termuat</h3></div>'; }
+var GAMBAR={ringkasan:pRingkasan, jual:pJual, antrian:pAntrian, retur:pRetur, beban:pBeban, data:pData, unggah:pUnggah, kas:pKas, lr:pLabaRugi, aruskas:pArusKas, terima:pTerima, biaya:pBiaya, rekening:pRekening, peta:pPeta, transaksi:pTransaksi, event:pEvent, eo:pEo, kurva:pKurva, daftarev:pDaftarEvent, hariev:pHariEvent, dataev:pDataEvent, sos:pSosmed, konten:pKonten, datasos:pDataSos, hr:pHr, tim:pTim, rapor:pRapor, datahr:pDataHr, prd:prdG("prd"), prdcmt:prdG("prdcmt"), prdsteam:prdG("prdsteam"), prdstok:prdG("prdstok"), prdorder:prdG("prdorder"), prdlacak:prdG("prdlacak")};
+var JUDUL={ringkasan:"Ringkasan", jual:"Penjualan & Produk", antrian:"Antrian Kirim", retur:"Retur", beban:"Beban Harian", data:"Kualitas Data", unggah:"Unggah Marketplace", kas:"Ringkasan Kas", lr:"Laba Rugi", aruskas:"Laporan Arus Kas", terima:"Penerimaan", biaya:"Biaya", rekening:"Rekening & Saldo", peta:"Peta Klasifikasi", transaksi:"Transaksi", event:"Ringkasan Event", eo:"Penyelenggara & Kota", kurva:"Kurva Hari", daftarev:"Daftar Event", hariev:"Rincian Harian", dataev:"Kualitas Data Event", sos:"Ringkasan Sosmed", konten:"Corong & Interaksi", datasos:"Kualitas Data Sosmed", hr:"Progres 360", tim:"Komposisi Tim", rapor:"Rapor 360", datahr:"Kualitas Data HR", prd:"Ringkasan Produksi", prdcmt:"CMT", prdsteam:"Steamer", prdstok:"Stok Gudang & Bahan", prdorder:"Pesanan & Retur", prdlacak:"Lacak Kode"};
+var MODUL={ringkasan:"ops", jual:"ops", antrian:"ops", retur:"ops", beban:"ops", data:"ops", unggah:"ops", kas:"kas", lr:"kas", aruskas:"kas", terima:"kas", biaya:"kas", rekening:"kas", peta:"kas", transaksi:"kas", event:"event", eo:"event", kurva:"event", daftarev:"event", hariev:"event", dataev:"event", sos:"sos", konten:"sos", datasos:"sos", hr:"hr", tim:"hr", rapor:"hr", datahr:"hr", prd:"prd", prdcmt:"prd", prdsteam:"prd", prdstok:"prd", prdorder:"prd", prdlacak:"prd"};
 
 /* ---------- kerangka ---------- */
 function buildFilters(){
@@ -5491,7 +5500,8 @@ function render(){
   sinkronBulan();
   document.getElementById("h1").textContent=JUDUL[PAGE];
   document.getElementById("crumb").textContent="Floral.id / "+(mod==="kas"?"Finance & Cashflow":mod==="event"?"Marketing & Event":mod==="sos"?"Sosmed / Konten":mod==="hr"?"HR":mod==="prd"?"Produksi":"Sales & Operasional");
-  document.getElementById("lbl-plat").hidden=(mod!=="ops");
+  /* filter platform/periode tidak berlaku untuk halaman unggah */
+  document.getElementById("lbl-plat").hidden=(mod!=="ops" || PAGE==="unggah");
   if(mod==="prd"){
     var P=window.__PRD;
     document.getElementById("m-per").textContent="Periode "+(P? P.periode() : "—");
@@ -5526,6 +5536,9 @@ function render(){
     }
     document.getElementById("m-per").textContent="Periode "+(FM!=="all"? labelBulan() : FY!=="all"? "Tahun "+FY : labelYm(MK.awal||"")+" – "+tglPanjang(MK.cutoff));
     document.getElementById("m-row").textContent=fmt(MK.baris||0)+" transaksi tercatat";
+  } else if(PAGE==="unggah"){
+    document.getElementById("m-per").textContent="Export Shopee & TikTok Shop";
+    document.getElementById("m-row").textContent="masuk ke database sales";
   } else {
     document.getElementById("m-per").textContent="Periode "+(FM!=="all"? labelBulan() : FY!=="all"? "Tahun "+FY : "Jan 2025 – "+tglPanjang(META.cutoff));
     document.getElementById("m-row").textContent=fmt(bul("orders"))+" pesanan terpilih";
@@ -5533,6 +5546,7 @@ function render(){
   document.getElementById("foot").textContent="Floral.id · Pusat Dashboard · penjualan s/d "+tglPanjang(META.cutoff)+" · kas s/d "+(MK.cutoff? tglPanjang(MK.cutoff) : "—")+" · event s/d "+(ME.cutoff? tglPanjang(ME.cutoff) : "—");
   document.getElementById("p-"+PAGE).innerHTML=GAMBAR[PAGE]();
   if(MODUL[PAGE]==="prd" && window.__PRD) window.__PRD.pasang(PAGE);
+  if(PAGE==="unggah" && window.__UNGGAH) window.__UNGGAH.pasang(document.getElementById("p-unggah"));
   Object.keys(DET).forEach(function(id){ gambarDetail(id); });
 }
 function showPage(p){
