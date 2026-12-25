@@ -19,6 +19,37 @@
 
 begin;
 
+-- ---------- pengaman: batalkan semuanya kalau hak akses bisa dinaikkan sendiri ----------
+-- Hak di file ini bergantung pada profiles.role/moduls. Akun baru mendapat role dari
+-- tabel akses_awal (kalau ada), jadi kedua tabel hanya boleh ditulis owner.
+do $$
+declare t text; v text;
+begin
+  if to_regclass('public.sales_order_line') is null then
+    raise exception 'BATAL: tabel sales_order_line belum ada. Pasang migration 20261223120000 dulu.';
+  end if;
+  foreach t in array array['profiles', 'akses_awal'] loop
+    continue when to_regclass('public.' || t) is null;
+    continue when not exists (
+      select 1 from unnest(array['anon', 'authenticated']) r, unnest(array['INSERT', 'UPDATE']) h
+      where has_any_column_privilege(r, 'public.' || t, h));
+    if not (select relrowsecurity from pg_class where oid = to_regclass('public.' || t)) then
+      raise exception 'BATAL: tabel % bisa ditulis pengguna karena RLS mati.', t;
+    end if;
+    select string_agg(policyname, ', ') into v from pg_policies
+    where schemaname = 'public' and tablename = t and permissive = 'PERMISSIVE' and cmd in ('ALL', 'INSERT', 'UPDATE')
+      and regexp_replace(coalesce(with_check, qual, ''), '[()\s]', '', 'g')
+          not in ('my_role=''owner''::text', 'SELECTmy_roleASmy_role=''owner''::text');
+    if v is not null then
+      raise exception 'BATAL: policy tulis tabel % tidak dibatasi ke owner: %', t, v;
+    end if;
+  end loop;
+  if exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'my_role'
+             and (pg_get_functiondef(oid) !~* 'auth\.uid\(\)' or pg_get_functiondef(oid) !~* 'profiles')) then
+    raise exception 'BATAL: my_role() tidak membaca role dari profiles milik pengguna yang login.';
+  end if;
+end $$;
+
 -- ---------- akses ----------
 -- Membaca dan mengunggah resi: owner, modul 'gudang', atau modul 'sales'.
 create or replace function public.boleh_gudang()
@@ -439,3 +470,16 @@ grant select on public.v_resi_item, public.v_resi_status, public.v_sku_belum_dip
   public.v_pesanan_belum_kirim, public.v_pesanan_belum_kirim_ringkas, public.v_resi_tanpa_pesanan to authenticated;
 
 commit;
+
+-- Hasil yang diharapkan: TERPASANG, 5 tabel, 7 view, 7 fungsi, semua RLS aktif.
+select 'TERPASANG' as status,
+  (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'
+     and relname in ('produk', 'padanan_sku', 'resi', 'resi_item', 'gudang_import_log')) as tabel,
+  (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'v'
+     and relname in ('v_resi_item', 'v_resi_status', 'v_sku_belum_dipetakan', 'v_padanan_ringkas',
+       'v_pesanan_belum_kirim', 'v_pesanan_belum_kirim_ringkas', 'v_resi_tanpa_pesanan')) as view,
+  (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
+     and proname in ('boleh_gudang', 'boleh_kode_produk', 'kunci_sku', 'impor_resi_batch', 'simpan_produk_batch',
+       'simpan_padanan_batch', 'catat_impor_gudang')) as fungsi,
+  (select bool_and(relrowsecurity) from pg_class where relnamespace = 'public'::regnamespace
+     and relname in ('produk', 'padanan_sku', 'resi', 'resi_item', 'gudang_import_log')) as rls_aktif;
