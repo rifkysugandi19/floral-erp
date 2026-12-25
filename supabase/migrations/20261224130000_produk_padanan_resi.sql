@@ -1,6 +1,6 @@
 -- Floral.id · Tahap 1 dan 2 integrasi: kode produk, padanan SKU, dan status resi
 --
--- File ini BELUM dijalankan di Supabase produksi. Jalankan hanya setelah
+-- Sudah dijalankan di Supabase portal pada 25 Des 2026. Untuk proyek lain, jalankan setelah
 -- disetujui, sebaiknya dulu di branch/proyek uji. Butuh migration
 -- 20261223120000 (tabel sales_order_*).
 --
