@@ -1,6 +1,6 @@
 -- Floral.id · Perbaikan unggahan marketplace dan Status Resi
 --
--- BELUM dijalankan di Supabase portal. Butuh migration 20261224130000.
+-- Sudah dijalankan di Supabase portal pada 26 Des 2026. Butuh migration 20261224130000.
 -- Aman dijalankan sebelum kode web yang baru tayang (kode lama tetap jalan),
 -- dan aman dijalankan ulang. Tidak menghapus atau mengubah isi data.
 --
