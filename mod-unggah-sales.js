@@ -122,15 +122,18 @@
   }
 
   /* ---------- simpan ---------- */
-  function kirim(tabel, baris, namaFile, jumlah) {
-    var i = 0;
+  /* waktu file diunduh; dipakai server untuk mengenali file yang lebih lama */
+  function waktuFile(file) { var t = Number(file && file.lastModified); return t > 0 ? new Date(t).toISOString() : null; }
+  function kirim(tabel, baris, f, jumlah) {
+    var i = 0, kiriman = CORE().potongKiriman(baris, POTONG, waktuFile(f.file)), namaFile = f.nama;
     function lanjut() {
-      if (i >= baris.length) return Promise.resolve(jumlah);
-      var potong = baris.slice(i, i + POTONG);
+      if (i >= kiriman.length) return Promise.resolve(jumlah);
+      var potong = kiriman[i];
       return sb().rpc("impor_sales_batch", { p_tabel: tabel, p_baris: potong, p_file: namaFile }).then(function (r) {
         if (r.error) throw new Error(r.error.message);
         jumlah.baru += r.data.baru; jumlah.diperbarui += r.data.diperbarui; jumlah.tetap += r.data.tetap;
-        i += POTONG;
+        jumlah.dilewati += r.data.dilewati || 0;
+        i++;
         return lanjut();
       });
     }
@@ -140,15 +143,15 @@
   function simpanSatu(f) {
     var C = CORE(), res = f.res;
     f.status = "menyimpan"; gambar();
-    var hasil = {}, nol = function () { return { baru: 0, diperbarui: 0, tetap: 0 }; };
+    var hasil = {}, nol = function () { return { baru: 0, diperbarui: 0, tetap: 0, dilewati: 0 }; };
     var jalan;
     if (res.kind === "order") {
       hasil.baris = nol(); hasil.pesanan = nol();
-      jalan = kirim("sales_order_line", C.untukDb(C.ORDER_COLUMNS, res.records), f.nama, hasil.baris)
-        .then(function () { return kirim("sales_order_header", C.untukDb(C.ORDER_HEADER_COLUMNS, res.headers), f.nama, hasil.pesanan); });
+      jalan = kirim("sales_order_line", C.untukDb(C.ORDER_COLUMNS, res.records), f, hasil.baris)
+        .then(function () { return kirim("sales_order_header", C.untukDb(C.ORDER_HEADER_COLUMNS, res.headers), f, hasil.pesanan); });
     } else {
       hasil.transaksi = nol();
-      jalan = kirim("sales_settlement", C.untukDb(C.SETTLEMENT_COLUMNS, res.records), f.nama, hasil.transaksi);
+      jalan = kirim("sales_settlement", C.untukDb(C.SETTLEMENT_COLUMNS, res.records), f, hasil.transaksi);
     }
     return jalan.then(function () {
       f.hasil = hasil; f.status = "tersimpan";
@@ -178,6 +181,9 @@
     return "Gagal menyimpan: " + m + ".";
   }
 
+  /* cap "Diperbarui" di judul halaman: waktu unggah terakhir, bukan waktu feed Google Sheets */
+  function setCap(hal, waktu) { if (window.__setCapHalaman) window.__setCapHalaman(hal, waktu); }
+
   /* ---------- data yang sudah masuk ---------- */
   function muatRiwayat() {
     if (!sb()) return Promise.resolve();
@@ -196,6 +202,8 @@
         "Tabel impor sales belum dipasang di Supabase, jadi file belum bisa disimpan. Pratinjau tetap bisa dipakai untuk mengecek file." :
         "Riwayat belum bisa dibaca: " + e.message; return; }
       S.galatDb = ""; S.log = r[0].data || []; S.harian = r[1].data || [];
+      var ps = S.log.filter(function (x) { return /_ORDER$/.test(x.jenis_file); })[0];
+      setCap("unggah", ps ? ps.waktu : "");
     }).catch(function (e) { S.galatDb = "Riwayat belum bisa dibaca: " + (e.message || e); });
   }
 
@@ -222,6 +230,9 @@
   var LABEL_STATUS = { belum_bayar: "belum bayar", perlu_dikirim: "perlu dikirim", dikirim: "dikirim",
     selesai: "selesai", batal: "batal", retur: "retur", lainnya: "lainnya" };
 
+  /* file yang lebih lama dari data tersimpan: tidak menimpa, tapi harus kelihatan */
+  function pesanLama(j) { return j && j.dilewati ? '<div class="peringatan">' + fmt(j.dilewati) + " data di file ini lebih lama dari yang tersimpan, jadi tidak dipakai.</div>" : ""; }
+
   function kartuFile(f) {
     var h = '<div class="ung-file">';
     if (!S.sibuk && f.status !== "menyimpan") h += '<button type="button" class="hapus" data-hapus="' + f.id + '">Hapus dari daftar</button>';
@@ -241,7 +252,7 @@
     if (f.status === "tersimpan") {
       var x = f.hasil, bag = [];
       Object.keys(x).forEach(function (k) { bag.push(k + ": " + fmt(x[k].baru) + " baru, " + fmt(x[k].diperbarui) + " diperbarui, " + fmt(x[k].tetap) + " sudah ada"); });
-      h += '<div class="ok">Tersimpan. ' + esc(bag.join(" · ")) + "</div>";
+      h += '<div class="ok">Tersimpan. ' + esc(bag.join(" · ")) + "</div>" + pesanLama(x.pesanan || x.transaksi);
     }
     if (f.pesan && f.status !== "gagal") h += '<div class="galat">' + esc(f.pesan) + "</div>";
     return h + "</div>";
@@ -325,5 +336,5 @@
 
   window.__UNGGAH = { html: html, pasang: pasang,
     /* dipakai juga oleh mod-resi.js */
-    alat: { esc: esc, fmt: fmt, tgl: tgl, muatExcel: muatExcel, bacaBuffer: bacaBuffer, pasangCss: pasangCss } };
+    alat: { esc: esc, fmt: fmt, tgl: tgl, muatExcel: muatExcel, bacaBuffer: bacaBuffer, pasangCss: pasangCss, waktuFile: waktuFile, pesanLama: pesanLama, setCap: setCap } };
 })();

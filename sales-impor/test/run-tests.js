@@ -209,6 +209,13 @@ check(core.normStatus('Perlu dikirim / Menunggu pengambilan') === 'perlu_dikirim
   check(ts['580000000000000003'].refund === 182400 && t6.records[2].qty_retur === 1, 'Export TikTok asli: pesanan batal tetap menyimpan refund dan qty retur');
 }
 
+{
+  const b = (p, n) => ({ platform: 'shopee', no_pesanan: p, key: p + n });
+  const k = core.potongKiriman([b('A', 1), b('B', 1), b('A', 2), b('C', 1)], 3, '2026-12-26T00:00:00Z');
+  check(k.length === 2 && k[0].map(x => x.key).join() === 'A1,A2,B1' && k[1][0].key === 'C1', 'potongKiriman: satu pesanan tidak terpisah ke dua kiriman');
+  check(k[1][0].waktu_data === '2026-12-26T00:00:00Z' && core.potongKiriman([], 3).length === 0, 'potongKiriman: waktu file ikut di tiap baris');
+}
+
 // Untuk uji SQL lokal: DUMP_DIR=/tmp/x node sales-impor/test/run-tests.js
 if (process.env.DUMP_DIR) {
   const tulis = (n, cols, recs) => fs.writeFileSync(path.join(process.env.DUMP_DIR, n + '.json'), JSON.stringify(core.untukDb(cols, recs)));

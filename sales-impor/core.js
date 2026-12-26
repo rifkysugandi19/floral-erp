@@ -583,11 +583,33 @@ function untukDb(columns, records) {
   });
 }
 
+/**
+ * Bagi baris untuk dikirim: satu pesanan tidak pernah terpisah ke dua kiriman,
+ * karena server membandingkan semua baris satu pesanan sekaligus. Tiap baris
+ * diberi waktu file supaya file lama tidak menimpa data yang lebih baru.
+ */
+function potongKiriman(baris, ukuran, waktuFile) {
+  var urut = [], per = {}, out = [], isi = [];
+  baris.forEach(function (b) {
+    var k = b.platform + '|' + (b.no_pesanan || b.id_pesanan);
+    if (!per[k]) { per[k] = []; urut.push(k); }
+    var c = {}; Object.keys(b).forEach(function (f) { c[f] = b[f]; });
+    c.waktu_data = waktuFile || null;
+    per[k].push(c);
+  });
+  urut.forEach(function (k) {
+    if (isi.length && isi.length + per[k].length > ukuran) { out.push(isi); isi = []; }
+    isi = isi.concat(per[k]);
+  });
+  if (isi.length) out.push(isi);
+  return out;
+}
+
 var SalesImporCore = {
   ORDER_COLUMNS: ORDER_COLUMNS, SETTLEMENT_COLUMNS: SETTLEMENT_COLUMNS,
   ORDER_HEADER_COLUMNS: ORDER_HEADER_COLUMNS, buildOrderHeaders: buildOrderHeaders,
   toNum: toNum, toDate: toDate, toId: toId, normStatus: normStatus, detectFile: detectFile,
-  parseFile: parseFile, planUpsert: planUpsert, ymd: ymd, tsLokal: tsLokal, untukDb: untukDb
+  parseFile: parseFile, planUpsert: planUpsert, ymd: ymd, tsLokal: tsLokal, untukDb: untukDb, potongKiriman: potongKiriman
 };
 if (root) root.SalesImporCore = SalesImporCore;
 

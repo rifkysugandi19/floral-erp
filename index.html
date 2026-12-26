@@ -878,7 +878,8 @@ function spandukBasi(cap) {
   if (!wrap) return;
   var jam = umurJam(cap), el = wrap.querySelector(".tema-stale");
   var stamp = document.querySelector(".tema-stamp");
-  if (jam === null || jam < 24) {
+  var jenis = (document.getElementById("src-gen") || { dataset: {} }).dataset.basi;
+  if (jam === null || jam < 24 || jenis === "") {
     if (el) el.remove();
     if (stamp) stamp.classList.remove("basi", "gawat");
     return;
@@ -897,8 +898,11 @@ function spandukBasi(cap) {
   var hari = Math.floor(jam / 24);
   var lama = hari >= 1 ? hari + " hari" : Math.floor(jam) + " jam";
   var isi = "<b>Data belum diperbarui " + lama + "</b>" +
-    "<span>Angka di halaman ini dihitung terakhir " + rapi(cap).replace(/^Diperbarui /, "") +
-    ". Periksa feed-nya dulu sebelum dipakai mengambil keputusan.</span>";
+    (jenis === "zavascan" || jenis === "marketplace"
+      ? "<span>Export " + (jenis === "zavascan" ? "Zavascan" : "pesanan marketplace") + " terakhir diunggah " + rapi(cap).replace(/^Diperbarui /, "") +
+        ". Unggah export terbaru supaya angkanya sesuai keadaan sekarang.</span>"
+      : "<span>Angka di halaman ini dihitung terakhir " + rapi(cap).replace(/^Diperbarui /, "") +
+        ". Periksa feed-nya dulu sebelum dipakai mengambil keputusan.</span>");
   if (el.innerHTML !== isi) el.innerHTML = isi;
 }
 
@@ -1192,7 +1196,7 @@ function pasang() {
     /* judul "Sumber data" menempel pada sumber pertama karena tidak diikuti
        <br>; dibuang prefiksnya saja, jangan baris penuhnya */
     b = b.replace(/^sumber data\s*:?\s*/i, "");
-    if (!b) return;
+    if (!b || b === "—") return;
     if (/dihitung|WIB/i.test(b)) { cap = b; return; }
     if (status && b.indexOf(status) >= 0 && b.length < status.length + 4) return;
     sumber.push(b.replace(/^\+\s*/, ""));
@@ -1211,7 +1215,8 @@ function pasang() {
     var sp = el.querySelector("span"), t = rapi(cap);
     if (sp.textContent !== t) sp.textContent = t;
   }
-  if (cap) spandukBasi(cap);
+  if (mast && !cap) { var kosong = mast.querySelector(".tema-stamp"); if (kosong) kosong.remove(); }
+  spandukBasi(cap);
 
   /* di sidebar cuma status sambungannya */
   var sisi = document.querySelector("aside.side");
@@ -2535,19 +2540,39 @@ const SYARAT = {
   prdstok:"produksi.prd", prdorder:"produksi.ord", prdlacak:"produksi.cut"
 };
 
-let DATA = {}, STAMP = Date.now();
+let DATA = {}, STAMP = Date.now(), WAKTU = {};
+/* Status Resi dan Unggah Marketplace menulis ke tabel sendiri, jadi haknya
+   ditanyakan ke Supabase, bukan ditebak dari ada-tidaknya feed sales. */
+let HAK = {};
+
+async function ambilHak() {
+  const tanya = async n => { try { const r = await sb.rpc(n); return r.error ? null : r.data === true; } catch (e) { return null; } };
+  const [sales, gudang, kode] = await Promise.all(["boleh_impor_sales", "boleh_gudang", "boleh_kode_produk"].map(tanya));
+  HAK = { sales, resi: gudang === null && kode === null ? null : !!(gudang || kode) };
+}
+
+function bolehHal(hal) {
+  const feed = !!DATA[SYARAT[hal]];
+  if (hal === "resi") return HAK.resi === null ? feed : HAK.resi;
+  if (hal === "unggah") return feed || HAK.sales === true;
+  return feed;
+}
 
 async function ambilData() {
   const { data, error } = await sb.from("module_data").select("key,payload,updated_at");
   if (error) throw new Error(error.message);
-  const baru = {};
+  const baru = {}, waktu = {};
   let akhir = 0;
   (data || []).forEach(d => {
     baru[d.key] = d.payload || [];
     const t = Date.parse(d.updated_at || "");
+    if (t) waktu[d.key] = d.updated_at;
     if (t > akhir) akhir = t;
   });
   DATA = baru;
+  WAKTU = waktu;
+  window.__FL.waktuHalaman = hal => WAKTU[SYARAT[hal]] || "";
+  window.__FL.tanpaSales = !DATA["sales.feed"];
   STAMP = akhir || Date.now();
 }
 
@@ -2581,7 +2606,7 @@ function bikinMcp() {
 function saringHalaman() {
   let pertama = null;
   Object.keys(SYARAT).forEach(hal => {
-    const boleh = !!DATA[SYARAT[hal]];
+    const boleh = bolehHal(hal);
     const tombol = document.querySelector('.tabs button[data-p="' + hal + '"]');
     const bagian = document.getElementById("p-" + hal);
     if (!boleh) {
@@ -2614,14 +2639,20 @@ function pasangAkun(profil, email) {
   sisi.appendChild(d);
 }
 
+/* Supabase mengirim SIGNED_IN lagi tiap tab dibuka kembali; portal cukup
+   dibangun sekali. */
+let berjalan = false;
 async function mulai(sesi) {
+  if (berjalan) return;
+  berjalan = true;
   try {
     const { data: prof } = await sb.from("profiles")
       .select("nama,email,role,moduls").eq("id", sesi.user.id).maybeSingle();
     const profil = prof || { nama: sesi.user.email, role: "pending", moduls: [] };
-    await ambilData();
+    await Promise.all([ambilData(), ambilHak()]);
 
-    if (!Object.keys(DATA).length) {
+    if (!Object.keys(SYARAT).some(bolehHal)) {
+      berjalan = false;
       gerr.innerHTML = "Akunmu sudah terdaftar sebagai <b>" + (profil.role || "pending") +
         "</b>, tapi belum ada modul yang dibuka untukmu. Hubungi owner.";
       document.querySelector("#gate .spin")?.remove();
@@ -2631,7 +2662,7 @@ async function mulai(sesi) {
     const pertama = saringHalaman();
     pasangAkun(profil, sesi.user.email);
     const h = (location.hash || "").slice(1);
-    if (!SYARAT[h] || !DATA[SYARAT[h]]) {
+    if (!SYARAT[h] || !bolehHal(h)) {
       try { history.replaceState(null, "", "#" + pertama); } catch (e) {}
     }
 
@@ -2650,6 +2681,7 @@ async function mulai(sesi) {
       })
       .subscribe();
   } catch (e) {
+    berjalan = false;
     gerr.textContent = "Gagal memuat: " + (e.message || e);
     document.querySelector("#gate .spin")?.remove();
   }
@@ -5506,8 +5538,10 @@ function render(){
   sinkronBulan();
   document.getElementById("h1").textContent=JUDUL[PAGE];
   document.getElementById("crumb").textContent="Floral.id / "+(mod==="kas"?"Finance & Cashflow":mod==="event"?"Marketing & Event":mod==="sos"?"Sosmed / Konten":mod==="hr"?"HR":mod==="prd"?"Produksi":"Sales & Operasional");
-  /* filter platform/periode tidak berlaku untuk halaman unggah */
-  document.getElementById("lbl-plat").hidden=(mod!=="ops" || PAGE==="unggah" || PAGE==="resi");
+  /* filter tahun/bulan/platform tidak berlaku untuk halaman unggah dan status resi */
+  document.getElementById("lbl-plat").hidden=(mod!=="ops");
+  document.querySelector(".bar-sticky").style.display=(PAGE==="unggah" || PAGE==="resi")? "none" : "";
+  tulisCap();
   if(mod==="prd"){
     var P=window.__PRD;
     document.getElementById("m-per").textContent="Periode "+(P? P.periode() : "—");
@@ -5561,6 +5595,10 @@ function render(){
 }
 function showPage(p){
   if(!GAMBAR[p]) p="ringkasan";
+  if(!document.getElementById("p-"+p)){   /* halamannya tidak dibuka untuk akun ini */
+    var satu=document.querySelector(".tabs button"); if(!satu) return;
+    p=satu.dataset.p;
+  }
   PAGE=p;
   Array.prototype.forEach.call(document.querySelectorAll(".tabs button"),function(b){
     var aktif=(b.dataset.p===p);
@@ -5621,10 +5659,28 @@ document.addEventListener("input",function(ev){
 });
 
 /* ---------- data ---------- */
-function setLive(cls,text,gen){
+/* Cap "Diperbarui" mengikuti sumber halaman yang sedang dibuka.
+   data-basi: kalimat peringatan kalau sudah lewat 24 jam; kosong = tanpa peringatan. */
+var CAP={};
+window.__setCapHalaman=function(hal,waktu){ CAP[hal]=waktu||""; if(siap && PAGE===hal) tulisCap(); };
+function jamWib(iso){ var t=Date.parse(iso||""); if(!t) return "";
+  return new Date(t+7*3600000).toISOString().slice(0,16).replace("T"," ")+" WIB"; }
+function tulisCap(){
+  var mod=MODUL[PAGE]||"ops", w="", basi="feed";
+  if(PAGE==="resi"||PAGE==="unggah"){ w=jamWib(CAP[PAGE]); basi=(PAGE==="resi")? "zavascan" : "marketplace"; }
+  else if(mod==="ops") w=META.generated? META.generated+" WIB" : "";
+  else if(mod==="kas") w=MK.generated? MK.generated+" WIB" : "";
+  else if(mod==="event") w=ME.generated? ME.generated+" WIB" : "";
+  /* modul tanpa cap di feed-nya: pakai waktu kiriman terakhir, tanpa vonis basi */
+  if(!w && PAGE!=="resi" && PAGE!=="unggah" && mod!=="ops"){
+    w=jamWib(window.__FL && window.__FL.waktuHalaman && window.__FL.waktuHalaman(PAGE)); basi=""; }
+  var el=document.getElementById("src-gen"), t=w? "Feed dihitung "+w : "—";
+  if(el.dataset.basi===basi && el.textContent===t) return;
+  el.dataset.basi=basi; el.textContent=t;
+}
+function setLive(cls,text){
   document.getElementById("src-live").className="live "+cls;
   document.getElementById("src-live-t").textContent=text;
-  if(gen) document.getElementById("src-gen").textContent=gen;
 }
 function fatal(judul,isi){
   var b=document.getElementById("boot"); b.hidden=false;
@@ -5633,7 +5689,7 @@ function fatal(judul,isi){
 }
 function pesanError(code){
   if(code==="server_not_connected"||code==="selection_required")
-    return ["Konektor Google Sheets belum tersambung","Halaman ini membaca data memakai konektor Google milik yang membukanya. Tambahkan <b>Google Sheets</b> di claude.ai → Settings → Connectors, lalu muat ulang."];
+    return ["Data halaman ini belum tersedia","Datanya belum dibuka untuk akunmu atau belum pernah dikirim ke portal. Hubungi owner kalau kamu seharusnya bisa melihatnya."];
   if(code==="needs_reauth")
     return ["Sambungan Google Sheets kedaluwarsa","Hubungkan ulang <b>Google Sheets</b> di claude.ai → Settings → Connectors, lalu muat ulang."];
   if(code==="not_in_manifest"||code==="blocked_by_policy")
@@ -5730,8 +5786,15 @@ function onFeed(result){
   if(!siap){ siap=true; buildFilters(); }
   gabungFilter();
   document.getElementById("boot").hidden=true;
-  var stamp=(result.cache&&result.cache.storedAt)? new Date(result.cache.storedAt) : new Date();
-  setLive("ok","terhubung","Feed dihitung "+(META.generated||"—")+" WIB · dibaca "+stamp.toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}));
+  setLive("ok","terhubung");
+  showPage(location.hash? location.hash.slice(1) : PAGE);
+}
+
+function mulaiTanpaSales(){
+  if(siap) return;
+  siap=true; buildFilters(); gabungFilter();
+  document.getElementById("boot").hidden=true;
+  setLive("ok","terhubung");
   showPage(location.hash? location.hash.slice(1) : PAGE);
 }
 
@@ -5744,6 +5807,8 @@ function onFeed(result){
   mcp.watchTool("Google Sheets","get_values",{spreadsheetId:SHEET, range:R_FEED},function(ev){
     if(ev.type==="data") onFeed(ev.result);
     else {
+      /* akun gudang, finance, dll. memang tidak punya feed sales */
+      if(window.__FL && window.__FL.tanpaSales){ mulaiTanpaSales(); return; }
       var c=ev.error&&ev.error.code;
       if(siap && c!=="needs_reauth" && c!=="server_not_connected" && c!=="not_in_manifest" && c!=="blocked_by_policy"){ setLive("stale","data mungkin tertinggal"); return; }
       var m=pesanError(c); fatal(m[0],m[1]); setLive("off","tidak terhubung");

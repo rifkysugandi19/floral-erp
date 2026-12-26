@@ -59,14 +59,14 @@
   function bisaSimpan(f) { return (f.status === "siap" || f.status === "gagal-simpan") && boleh(f); }
 
   function kirim(rpc, baris, param) {
-    var j = { baru: 0, diperbarui: 0, tetap: 0 }, i = 0;
+    var j = { baru: 0, diperbarui: 0, tetap: 0, dilewati: 0 }, i = 0;
     function lanjut() {
       if (i >= baris.length) return Promise.resolve(j);
       var p = { p_baris: baris.slice(i, i + POTONG) };
       Object.keys(param || {}).forEach(function (k) { p[k] = param[k]; });
       return sb().rpc(rpc, p).then(function (r) {
         if (r.error) throw new Error(r.error.message);
-        ["baru", "diperbarui", "tetap"].forEach(function (k) { j[k] += r.data[k]; });
+        ["baru", "diperbarui", "tetap", "dilewati"].forEach(function (k) { j[k] += r.data[k] || 0; });
         i += POTONG; return lanjut();
       });
     }
@@ -76,7 +76,8 @@
   function simpanSatu(f) {
     f.status = "menyimpan"; f.pesan = ""; gambar();
     var hasil = {}, jalan;
-    if (f.jenis === "ZAVASCAN") jalan = kirim("impor_resi_batch", f.res.resi, { p_file: f.nama }).then(function (j) { hasil.resi = j; });
+    if (f.jenis === "ZAVASCAN") jalan = kirim("impor_resi_batch", f.res.resi.map(function (x) {
+      return Object.assign({}, x, { waktu_data: A().waktuFile(f.file) }); }), { p_file: f.nama }).then(function (j) { hasil.resi = j; });
     else jalan = kirim("simpan_produk_batch", f.res.produk).then(function (j) { hasil.produk = j; return kirim("simpan_padanan_batch", f.res.padanan); })
       .then(function (j) { hasil.padanan = j; });
     return jalan.then(function () {
@@ -110,9 +111,12 @@
       sb().from("v_padanan_ringkas").select("*"),
       sb().from("v_sku_belum_dipetakan").select("*").order("pcs", { ascending: false }).limit(20),
       sb().from("v_resi_tanpa_pesanan").select("*", { count: "exact" }).order("waktu_scan", { ascending: false }).limit(20),
-      sb().from("gudang_import_log").select("waktu,jenis,nama_file").order("waktu", { ascending: false }).limit(10)
+      sb().from("gudang_import_log").select("waktu,jenis,nama_file").order("waktu", { ascending: false }).limit(10),
+      sb().from("v_data_masuk").select("*")
     ]).then(function (r) {
-      var e = r.filter(function (x) { return x.error; })[0];
+      /* Bagian yang gagal (mis. kelamaan) hanya mengosongkan panelnya sendiri.
+         Kalau tabel intinya yang gagal, barulah seluruh halaman berhenti. */
+      var e = r.slice(0, 4).filter(function (x) { return x.error; })[0];
       if (e) {
         S.d = null;
         S.galatDb = /does not exist|schema cache|Could not find/i.test(e.error.message || "")
@@ -121,8 +125,12 @@
         return;
       }
       S.galatDb = ""; S.bolehResi = r[0].data === true; S.bolehKode = r[1].data === true; S.bolehSales = r[2].data === true;
-      S.d = { status: r[3].data || [], pesanan: r[4].data || [], padanan: (r[5].data || [])[0] || {}, sku: r[6].data || [],
+      var g = {}; ["", "", "", "status", "pesanan", "padanan", "sku", "tanpa", "log", "masuk"].forEach(function (k, i) { if (k && r[i].error) g[k] = r[i].error.message || "galat"; });
+      S.d = { galat: g, masuk: r[9].data || [], status: r[3].data || [], pesanan: r[4].data || [], padanan: (r[5].data || [])[0] || {}, sku: r[6].data || [],
         tanpa: r[7].data || [], nTanpa: r[7].count || 0, log: r[8].data || [] };
+      var z = S.d.masuk.filter(function (x) { return x.sumber === "zavascan"; })[0];
+      var zl = S.d.log.filter(function (x) { return x.jenis === "ZAVASCAN"; })[0];
+      A().setCap("resi", (z && z.diunggah) || (zl && zl.waktu) || "");
     }).catch(function (e) { S.d = null; S.galatDb = "Data resi belum bisa dibaca: " + (e.message || e); });
   }
 
@@ -132,6 +140,16 @@
     return '<div class="tblwrap"><table><thead><tr>' + kepala.map(function (k) { return "<th" + (k[1] ? ' class="n"' : "") + ">" + esc(k[0]) + "</th>"; }).join("")
       + "</tr></thead><tbody>" + baris.map(function (b) { return "<tr>" + b.map(function (s, i) {
         return "<td" + (kepala[i][1] ? ' class="n"' : "") + ">" + esc(s) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
+  }
+  function gagalBaca(k) { return S.d.galat[k] ? '<div class="note">Bagian ini belum bisa dibaca. Coba muat ulang halaman. (' + esc(S.d.galat[k]) + ")</div>" : ""; }
+  /* data tiap sumber sudah sampai kapan; tiap sumber bisa ketinggalan sendiri-sendiri */
+  function sampaiKapan() {
+    var ada = S.d.masuk.filter(function (m) { return m.data_sampai; });
+    if (!ada.length) return "";
+    return '<div class="note" style="margin-top:18px"><b>Data sampai:</b> ' + ada.map(function (m) {
+      var jam = String(m.data_sampai).slice(11, 16).replace(":", ".");
+      return m.sumber === "zavascan" ? "scan Zavascan terakhir " + esc(A().tgl(m.data_sampai)) + " " + esc(jam)
+        : "pesanan " + esc(plat(m.sumber)) + " terakhir " + esc(A().tgl(m.data_sampai)) + " " + esc(jam); }).join(" · ") + "</div>";
   }
   function panel(judul, sub, isi) { return '<div class="panel"><h3>' + esc(judul) + '</h3><p class="sub">' + esc(sub) + "</p>" + isi + "</div>"; }
 
@@ -151,7 +169,7 @@
     if (S.d && !boleh(f)) h += '<div class="peringatan">Akun ini belum punya akses menyimpan file jenis ini.</div>';
     if (f.status === "menyimpan") h += '<div class="meta">Menyimpan…</div>';
     if (f.status === "tersimpan") h += '<div class="ok">Tersimpan. ' + esc(Object.keys(f.hasil).map(function (k) { var x = f.hasil[k];
-      return k + ": " + fmt(x.baru) + " baru, " + fmt(x.diperbarui) + " diperbarui, " + fmt(x.tetap) + " tidak berubah"; }).join(" · ")) + "</div>";
+      return k + ": " + fmt(x.baru) + " baru, " + fmt(x.diperbarui) + " diperbarui, " + fmt(x.tetap) + " tidak berubah"; }).join(" · ")) + "</div>" + A().pesanLama(f.hasil.resi);
     if (f.pesan) h += '<div class="galat">' + esc(f.pesan) + "</div>";
     return h + "</div>";
   }
@@ -164,20 +182,20 @@
       return [s[1]].concat(plats.map(function (p) { t += x[p] || 0; return fmt(x[p]); }), [fmt(t)]); });
     var pes = d.pesanan.slice().sort(function (a, b) { return (a.keadaan + a.platform) < (b.keadaan + b.platform) ? -1 : 1; }).map(function (r) {
       return [KEADAAN[r.keadaan] || r.keadaan, plat(r.platform), fmt(r.pesanan), fmt(r.pcs), A().tgl(r.terlama), fmt(r.lewat_batas)]; });
-    h += '<div class="grid2" style="margin-top:18px">'
+    h += sampaiKapan() + '<div class="grid2" style="margin-top:18px">'
       + panel("Status resi di gudang", "Jumlah resi menurut Zavascan. Stok belum dipotong dari sini.",
         tabel([["Status"], ["Shopee", 1], ["TikTok", 1], ["Manual", 1], ["Total", 1]], baris, "Belum ada export Zavascan yang disimpan."))
       + panel("Pesanan belum berangkat", "Pesanan perlu dikirim yang resinya belum ada di Zavascan. Lewat batas dihitung untuk produk yang punya lead time.",
-        S.bolehSales ? tabel([["Keadaan"], ["Marketplace"], ["Pesanan", 1], ["Pcs", 1], ["Terlama"], ["Lewat batas", 1]], pes, "Tidak ada, atau export pesanan belum diunggah.")
-          : '<div class="note">Butuh akses modul sales untuk melihat data pesanan.</div>') + "</div>";
+        gagalBaca("pesanan") || (S.bolehSales ? tabel([["Keadaan"], ["Marketplace"], ["Pesanan", 1], ["Pcs", 1], ["Terlama"], ["Lewat batas", 1]], pes, "Tidak ada, atau export pesanan belum diunggah.")
+          : '<div class="note">Butuh akses modul sales untuk melihat data pesanan.</div>')) + "</div>";
     var p = d.padanan, pc = Number(p.pcs) ? Math.floor(1000 * Number(p.pcs_terpetakan) / Number(p.pcs)) / 10 : 0;
     h += '<div class="grid2" style="margin-top:18px">'
-      + panel("SKU belum punya kode produk", fmt(p.pcs_terpetakan) + " dari " + fmt(p.pcs) + " pcs sudah dikenali (" + pc.toLocaleString("id-ID") + "%). "
+      + panel("SKU belum punya kode produk", d.galat.padanan ? "20 ejaan terbanyak:" : fmt(p.pcs_terpetakan) + " dari " + fmt(p.pcs) + " pcs sudah dikenali (" + pc.toLocaleString("id-ID") + "%). "
         + fmt(p.ejaan_belum) + " ejaan belum; 20 terbanyak:",
-        tabel([["Varian"], ["Nama listing"], ["Pcs", 1]], d.sku.map(function (r) { return [r.varian || r.sku_asli || "(kosong)", r.nama_produk || "—", fmt(r.pcs)]; }), "Semua SKU sudah dikenali."))
-      + panel("Resi tanpa pesanan", "Ada di Zavascan, tidak ada di export pesanan pada masa yang sama." + (S.bolehSales ? " Jumlah: " + fmt(d.nTanpa) + "." : ""),
-        S.bolehSales ? tabel([["Resi"], ["Marketplace"], ["Status"], ["Discan"]], d.tanpa.map(function (r) { return [r.no_resi, plat(r.platform), LABEL[r.status_gudang], A().tgl(r.waktu_scan)]; }), "Tidak ada, atau export pesanan belum diunggah.")
-          : '<div class="note">Butuh akses modul sales untuk melihat data pesanan.</div>') + "</div>";
+        gagalBaca("sku") || tabel([["Varian"], ["Nama listing"], ["Pcs", 1]], d.sku.map(function (r) { return [r.varian || r.sku_asli || "(kosong)", r.nama_produk || "—", fmt(r.pcs)]; }), "Semua SKU sudah dikenali."))
+      + panel("Resi tanpa pesanan", "Ada di Zavascan, tidak ada di export pesanan pada masa yang sama." + (S.bolehSales && !d.galat.tanpa ? " Jumlah: " + fmt(d.nTanpa) + "." : ""),
+        gagalBaca("tanpa") || (S.bolehSales ? tabel([["Resi"], ["Marketplace"], ["Status"], ["Discan"]], d.tanpa.map(function (r) { return [r.no_resi, plat(r.platform), LABEL[r.status_gudang], A().tgl(r.waktu_scan)]; }), "Tidak ada, atau export pesanan belum diunggah.")
+          : '<div class="note">Butuh akses modul sales untuk melihat data pesanan.</div>')) + "</div>";
     h += '<div style="margin-top:18px">' + panel("Riwayat unggah", "10 file terakhir.", tabel([["Waktu"], ["File"], ["Jenis"]], d.log.map(function (r) {
       return [new Date(r.waktu).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), r.nama_file, r.jenis === "ZAVASCAN" ? "Export Zavascan" : "Kode produk"]; }), "Belum ada file yang diunggah.")) + "</div>";
     return h;

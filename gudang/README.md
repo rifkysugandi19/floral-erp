@@ -43,6 +43,42 @@ Untuk SQL, di database Postgres lokal yang kosong (bukan Supabase):
 psql -v ON_ERROR_STOP=1 -f gudang/test/siapkan-lokal.sql -f supabase/migrations/20261223120000_impor_sales_marketplace.sql -f supabase/migrations/20261224090000_rapikan_hak_view_sales.sql -f supabase/migrations/20261224130000_produk_padanan_resi.sql -f gudang/test/uji-sql.sql
 ```
 
+Lalu uji perbaikan 26 Des di database yang sama:
+
+```bash
+psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261226120000_perbaikan_unggahan_dan_resi.sql -f gudang/test/uji-perbaikan.sql
+```
+
+## File lama dan pesanan dobel
+
+- Tiap baris membawa waktu file diunduh (`waktu_data`). Baris yang statusnya mundur, atau berasal dari file yang lebih tua, hanya mengisi kolom kosong. Jumlahnya tampil di kartu file.
+- File yang dibuka lalu disimpan ulang, atau dikirim lewat chat, bisa terlihat lebih baru dari aslinya. Status mundur tetap tertahan, tapi status batal atau retur bisa tertimpa. Jadi unggah file langsung dari Seller Center.
+- Kalau SKU atau nama listing berubah, baris yang sama dikenali lewat nama dan varian, lalu varian dan jumlah.
+
+## Membatalkan perbaikan 26 Des
+
+Tidak ada data yang terhapus selain dua kolom bantu (`waktu_data`, `resi_rapi`).
+
+```sql
+begin;
+drop view if exists public.v_data_masuk;
+drop function public.impor_sales_batch(text, jsonb, text), public.impor_resi_batch(jsonb, text), public.waktu_file(jsonb);
+alter function public.impor_sales_batch_dasar(text, jsonb, text) rename to impor_sales_batch;
+alter function public.impor_resi_batch_dasar(jsonb, text) rename to impor_resi_batch;
+grant execute on function public.impor_sales_batch(text, jsonb, text), public.impor_resi_batch(jsonb, text) to authenticated;
+create or replace view public.v_resi_tanpa_pesanan with (security_invoker = true) as
+select r.platform, r.no_resi, r.status_gudang, r.waktu_scan
+from public.resi r
+join (select platform, min(tanggal_order) as dari, max(tanggal_order) as sampai from public.sales_order_line group by 1) m
+  on m.platform = r.platform and coalesce(r.waktu_pesanan, r.waktu_scan) between m.dari and m.sampai
+where not exists (select 1 from public.sales_order_line l where l.platform = r.platform and upper(btrim(l.no_resi)) = r.no_resi);
+alter table public.sales_order_line drop column if exists waktu_data, drop column if exists resi_rapi;
+alter table public.sales_order_header drop column if exists waktu_data;
+alter table public.sales_settlement drop column if exists waktu_data;
+alter table public.resi drop column if exists waktu_data;
+commit;
+```
+
 ## Membatalkan
 
 Untuk menyembunyikan halamannya saja, kembalikan perubahan `index.html`. Tabel lama tidak bergantung pada tabel ini.
