@@ -34,11 +34,10 @@
     if (f.file.size > MAKS_MB * 1048576) return Promise.reject(new Error("File lebih dari " + MAKS_MB + " MB"));
     if (!/\.xlsx$/i.test(f.nama)) return Promise.reject(new Error("Hanya file .xlsx"));
     return Promise.all([A().bacaBuffer(f.file), A().muatExcel()]).then(function (r) {
-      var wb = new r[1].Workbook();
       /* Export Zavascan punya ribuan sel gabungan. Tanpa opsi ini file 20 ribu resi
          butuh sekitar 27 detik dan halaman macet; dengan opsi ini sekitar 2 detik. */
-      return wb.xlsx.load(r[0], { ignoreNodes: ["mergeCells", "dataValidations", "conditionalFormatting"] })
-        .then(function () { return window.SalesBacaFile.dariWorkbook(wb); });
+      return window.SalesBacaFile.muatWorkbook(r[1], r[0], { ignoreNodes: ["mergeCells", "dataValidations", "conditionalFormatting"] })
+        .then(window.SalesBacaFile.dariWorkbook);
     }).then(function (h) {
       f.res = window.GudangCore.baca(h.sheets);
       f.jenis = f.res.jenis; f.peringatan = f.res.peringatan; f.status = "siap";

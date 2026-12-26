@@ -20,7 +20,7 @@ copy-paste harian admin sales dari Seller Center ke database sales.
 | Tabel | Isi | Kunci |
 |---|---|---|
 | `sales_order_line` | 1 baris = 1 SKU dalam 1 pesanan | platform, no pesanan, SKU ID (TikTok) atau SKU, varian, urutan |
-| `sales_order_header` | 1 baris = 1 pesanan. Ongkir, voucher, total bayar, refund disimpan sekali, tidak dijumlah dari baris SKU | platform, no pesanan |
+| `sales_order_header` | 1 baris = 1 pesanan. Ongkir, voucher, total bayar disimpan sekali, tidak dijumlah dari baris SKU. Refund TikTok per barang, jadi dijumlah | platform, no pesanan |
 | `sales_settlement` | dana cair per pesanan dari laporan penghasilan / settlement | platform, id pesanan, jenis, tanggal cair |
 | `sales_import_log` | riwayat file yang diunggah | id |
 
@@ -58,6 +58,9 @@ Uji dengan export asli 15 Des 2026 (file tidak di-commit): Shopee 269 pesanan /
 292 baris SKU dan TikTok 14 pesanan (file teks TikTok terpotong) cocok dengan
 hitungan langsung dari file untuk jumlah pesanan, baris, qty, nilai produk,
 total bayar, dan refund per status.
+
+File xlsx asli TikTok 15 Des 2026 (794 baris, 784 pesanan) juga cocok sesudah
+pembaca menyatukan `<row>` yang ditulis per sel (`muatWorkbook` di `baca-file.js`).
 
 ### Cek baca-saja sebelum migration
 

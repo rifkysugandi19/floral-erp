@@ -487,6 +487,11 @@ function buildOrderHeaders(lines) {
       if (isBlank(h[f]) && !isBlank(l[f])) h[f] = l[f];
     });
     ORDER_LEVEL_FIELDS.forEach(function (f) {
+      // "Order Refund Amount" TikTok ternyata per barang (beda tiap baris), jadi dijumlah.
+      if (f === 'refund' && l.platform === 'tiktok') {
+        if (l._ord && l._ord[f] !== '') h[f] = Number(h[f] || 0) + l._ord[f];
+        return;
+      }
       if (h[f] === '' && l._ord && l._ord[f] !== '') h[f] = l._ord[f];
     });
     if (!h.status && l.status) h.status = l.status;

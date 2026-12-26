@@ -93,8 +93,7 @@
     return bacaBuffer(file).then(function (buf) {
       if (csv) return BACA().dariCsv(new TextDecoder("utf-8").decode(buf), file.name);
       return muatExcel().then(function (ExcelJS) {
-        var wb = new ExcelJS.Workbook();
-        return wb.xlsx.load(buf).then(function () { return BACA().dariWorkbook(wb); });
+        return BACA().muatWorkbook(ExcelJS, buf).then(BACA().dariWorkbook);
       });
     }).then(function (hasil) {
       var res = CORE().parseFile(hasil.sheets, { dayFirst: true });

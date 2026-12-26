@@ -30,6 +30,29 @@
     return String(v);
   }
 
+  /**
+   * Muat xlsx ke ExcelJS.Workbook. Export TikTok menulis tiap sel sebagai <row>
+   * sendiri dengan nomor baris yang sama (<row r="1">A1</row><row r="1">B1</row>...).
+   * ExcelJS hanya menyimpan <row> terakhir, jadi potongannya disatukan dulu.
+   */
+  function muatWorkbook(ExcelJS, buf, opsi) {
+    var wb = new ExcelJS.Workbook(), x = wb.xlsx, asli = x.reconcile;
+    x.reconcile = function (model) {
+      (model.worksheets || []).forEach(function (ws) {
+        if (!ws || !ws.rows) return;
+        var per = {}, hasil = [];
+        ws.rows.forEach(function (r) {
+          var ada = per[r.number];
+          if (ada) ada.cells = (ada.cells || []).concat(r.cells || []);
+          else { per[r.number] = r; hasil.push(r); }
+        });
+        ws.rows = hasil;
+      });
+      return asli.apply(this, arguments);
+    };
+    return x.load(buf, opsi).then(function () { return wb; });
+  }
+
   /** ExcelJS.Workbook yang sudah di-load -> daftar sheet. */
   function dariWorkbook(wb) {
     var info = { angkaBesar: 0 };
@@ -74,7 +97,7 @@
     return { sheets: [{ name: nama || 'csv', rows: rows }], angkaBesar: 0 };
   }
 
-  var api = { dariWorkbook: dariWorkbook, dariCsv: dariCsv, jamDinding: jamDinding };
+  var api = { muatWorkbook: muatWorkbook, dariWorkbook: dariWorkbook, dariCsv: dariCsv, jamDinding: jamDinding };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SalesBacaFile = api;
 })(typeof window !== 'undefined' ? window : this);
